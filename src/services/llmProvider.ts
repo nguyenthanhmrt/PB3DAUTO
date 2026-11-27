@@ -1,4 +1,8 @@
 import {
+  formatSkillsPromptBlock,
+  selectRelevantSkillsForTask,
+} from '../agents/companySkills';
+import {
   AGENTS_BY_ID,
   generateSimulationOutput,
 } from '../agents/departmentConfig';
@@ -185,13 +189,16 @@ function buildAgentUserPrompt(
   agent: AgentConfig,
   task: PipelineTask,
   previousResults: Partial<Record<AgentId, AgentStepResult>>,
+  config?: DepartmentProviderConfig,
 ): string {
   const platformText =
     task.targetPlatform === 'android'
-      ? 'Android'
+      ? 'Android (.apk)'
       : task.targetPlatform === 'windows'
-        ? 'Windows'
-        : 'Android và Windows (đa nền tảng)';
+        ? 'Windows (.exe)'
+        : task.targetPlatform === 'web'
+          ? 'Web (SPA / Static Bundle)'
+          : 'Đa nền tảng (Windows, Android và Web)';
 
   const contextSections: string[] = [];
   for (const prevId of AGENT_PIPELINE_ORDER) {
@@ -207,10 +214,42 @@ function buildAgentUserPrompt(
     );
   }
 
+  const matchedSkills = selectRelevantSkillsForTask({
+    agentId: agent.id,
+    task,
+    skillsConfig: config?.skills,
+    limit: 5,
+  });
+  const skillsSection = formatSkillsPromptBlock(matchedSkills, agent.id);
+
+  const revisionSection =
+    task.latestRevisionPrompt &&
+    (agent.id === 'AntigravityAgent' ||
+      agent.id === 'QaAgent' ||
+      agent.id === 'ReviewAgent')
+      ? `\nYÊU CẦU CHỈNH SỬA TỪ BƯỚC 8 TỔNG DUYỆT (Lần #${task.revisionCount || 1}):\n${task.latestRevisionPrompt}`
+      : '';
+
+  const qaErrorsSection =
+    task.qaVerification &&
+    !task.qaVerification.passed &&
+    task.qaVerification.errorDetails.length > 0 &&
+    (agent.id === 'AntigravityAgent' || agent.id === 'ReviewAgent')
+      ? `\nDANH SÁCH LỖI QA TỪ BƯỚC 7 (${task.qaVerification.errorDetails.length} lỗi):\n${task.qaVerification.errorDetails
+          .map(
+            (e, idx) =>
+              `${idx + 1}. [${e.code}] ${e.title} (${e.file || 'workspace'}): ${e.message} -> Gợi ý: ${e.suggestedFix}`,
+          )
+          .join('\n')}`
+      : '';
+
   return [
     `NHIỆM VỤ: ${task.title}`,
     `NỀN TẢNG MỤC TIÊU: ${platformText}`,
     `YÊU CẦU GỐC:\n${task.prompt}`,
+    skillsSection ? `\n${skillsSection}` : '',
+    revisionSection,
+    qaErrorsSection,
     contextSections.length > 0
       ? `\nNGỮ CẢNH TỪ CÁC BƯỚC TRƯỚC:\n${contextSections.join('\n\n')}`
       : '',
@@ -415,7 +454,7 @@ export async function executeAgentStep(
     };
   }
 
-  const userPrompt = buildAgentUserPrompt(agent, task, previousResults);
+  const userPrompt = buildAgentUserPrompt(agent, task, previousResults, config);
 
   try {
     if (config.activeProvider === 'gemini') {

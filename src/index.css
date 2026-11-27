@@ -1,3 +1,5 @@
+@import './styles/lucian-tokens.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -9,6 +11,7 @@
   --hud-border-rgb: 56, 189, 248;
   --hud-border-alpha: 0.28;
   --hud-tint-rgb: 9, 17, 30;
+  --hud-accent-hex: #06b6d4;
 }
 
 @layer base {
@@ -19,6 +22,7 @@
     height: 100%;
     margin: 0;
     padding: 0;
+    overflow-x: hidden;
     background-color: #070b12;
     font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
   }
@@ -73,35 +77,34 @@
 
 /* Chế độ Sáng (Light Mode) cho toàn bộ HUD, Popover, Modal & Drawer */
 html[data-theme='light'] .tactical-glass {
+  background: rgb(255 255 255 / 0.72);
   box-shadow:
     0 10px 30px rgba(15, 23, 42, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
 }
 
 html[data-theme='light'] .tactical-glass-modal {
-  background: rgba(
-    var(--hud-tint-rgb),
-    clamp(0.72, calc(var(--hud-bg-alpha) + 0.28), 0.94)
-  );
+  background: rgb(255 255 255 / 0.9);
   box-shadow:
     0 24px 56px rgba(15, 23, 42, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
 }
 
 html[data-theme='light'] .glass-subcard {
-  background: rgba(255, 255, 255, clamp(0.45, calc(var(--hud-card-alpha) + 0.28), 0.85));
-  border-color: rgba(var(--hud-border-rgb), 0.25);
+  background: rgb(255 255 255 / 0.72);
+  border-color: rgba(15, 23, 42, 0.14);
 }
 
 html[data-theme='light'] .glass-input {
-  background: rgba(255, 255, 255, 0.82);
-  border-color: rgba(15, 23, 42, 0.2);
+  background: rgb(255 255 255 / 0.9);
+  border-color: rgba(15, 23, 42, 0.22);
   color: #0f172a;
 }
 
 html[data-theme='light'] .glass-pill {
-  background: rgba(255, 255, 255, clamp(0.55, calc(var(--hud-bg-alpha) + 0.25), 0.9));
-  border-color: rgba(var(--hud-border-rgb), 0.3);
+  background: rgb(255 255 255 / 0.82);
+  border-color: rgba(15, 23, 42, 0.16);
+  color: #0f172a;
 }
 
 html[data-theme='light'] .ui-themed-surface .text-slate-100,
@@ -269,4 +272,28 @@ html[data-theme='light'] .ui-themed-surface select optgroup {
 .workflow-dash-active {
   stroke-dasharray: 6 6;
   animation: flow-dash 0.75s linear infinite;
+}
+
+body.hud-window-dragging {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+body.hud-window-dragging iframe {
+  pointer-events: none !important;
+}
+
+/* Edge-to-edge & Adaptive Mobile Safe Insets (edge-to-edge + mobile-app-ui-design skills) */
+.hud-safe-inset {
+  padding-top: max(8px, env(safe-area-inset-top));
+  padding-right: max(8px, env(safe-area-inset-right));
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  padding-left: max(8px, env(safe-area-inset-left));
+}
+
+@media (pointer: coarse) {
+  .hud-touch-target {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }

@@ -78,16 +78,19 @@ function makeSampleTaskWithCode(): PipelineTask {
 }
 
 describe('antigravityExporter', () => {
-  it('enforces SDLC order: Integrator (5) -> Antigravity (6) -> QA (7) -> GitHub (8)', () => {
+  it('enforces SDLC order: Integrator (5) -> Antigravity (6) -> QA (7) -> Tổng Duyệt (8) -> GitHub (9)', () => {
     expect(AGENT_PIPELINE_ORDER.indexOf('IntegratorAgent')).toBe(4);
     expect(AGENT_PIPELINE_ORDER.indexOf('AntigravityAgent')).toBe(5);
     expect(AGENT_PIPELINE_ORDER.indexOf('QaAgent')).toBe(6);
-    expect(AGENT_PIPELINE_ORDER.indexOf('GitHubAgent')).toBe(7);
+    expect(AGENT_PIPELINE_ORDER.indexOf('ReviewAgent')).toBe(7);
+    expect(AGENT_PIPELINE_ORDER.indexOf('GitHubAgent')).toBe(8);
     expect(AGENTS_BY_ID.IntegratorAgent.stepNumber).toBe(5);
     expect(AGENTS_BY_ID.AntigravityAgent.stepNumber).toBe(6);
     expect(AGENTS_BY_ID.AntigravityAgent.nameVi).toBe('Antigravity Auto-Code');
     expect(AGENTS_BY_ID.QaAgent.stepNumber).toBe(7);
-    expect(AGENTS_BY_ID.GitHubAgent.stepNumber).toBe(8);
+    expect(AGENTS_BY_ID.ReviewAgent.stepNumber).toBe(8);
+    expect(AGENTS_BY_ID.ReviewAgent.nameVi).toBe('Hội Đồng Tổng Duyệt');
+    expect(AGENTS_BY_ID.GitHubAgent.stepNumber).toBe(9);
   });
 
   it('normalizes Vietnamese titles into safe project slugs', () => {
@@ -141,5 +144,40 @@ describe('antigravityExporter', () => {
     const defaults = createDefaultProviderConfig();
     expect(defaults.antigravity.autoOpenOnComplete).toBe(true);
     expect(defaults.antigravity.autoOpenMode).toBe('antigravity');
+    expect(defaults.antigravity.requireApprovalBeforeGithub).toBe(true);
+  });
+
+  it('includes latestRevisionPrompt and unresolved QA errors in Antigravity Master Prompt', () => {
+    const task = makeSampleTaskWithCode();
+    task.revisionCount = 1;
+    task.latestRevisionPrompt = 'Thêm biểu đồ thống kê và dark mode';
+    task.qaVerification = {
+      passed: false,
+      score: 68,
+      summary: 'Phát hiện 1 lỗi',
+      checkedAt: Date.now(),
+      checks: [],
+      issues: ['Lỗi thiếu kiểu dữ liệu'],
+      errorDetails: [
+        {
+          id: 'err-1',
+          code: 'QA-TS-101',
+          category: 'typecheck',
+          severity: 'error',
+          title: 'Lỗi TypeScript',
+          file: 'src/core/syncEngine.ts',
+          line: 12,
+          message: 'Thiếu kiểu trả về',
+          suggestedFix: 'Bổ sung Promise<void>',
+        },
+      ],
+      workspaceFileCount: 2,
+      codeFileCount: 1,
+    };
+
+    const prompt = buildAntigravityMasterPrompt(task, 'Phiên Gate');
+    expect(prompt).toContain('Thêm biểu đồ thống kê và dark mode');
+    expect(prompt).toContain('QA-TS-101');
+    expect(prompt).toContain('src/core/syncEngine.ts:12');
   });
 });

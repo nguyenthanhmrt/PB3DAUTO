@@ -52,6 +52,12 @@ export const DepartmentRoomCard: React.FC<DepartmentRoomCardProps> = ({
   const ag = AGENTS_BY_ID[agentId];
   const stepData = selectedTask?.steps[agentId];
   const modelUsed = resolveAgentModel(config, agentId, config.activeProvider);
+  const qaErrCount =
+    selectedTask?.qaVerification && !selectedTask.qaVerification.passed
+      ? selectedTask.qaVerification.errorDetails?.length ||
+        selectedTask.qaVerification.issues?.length ||
+        0
+      : 0;
   const displayState = agentStatus.isSpeaking ? 'speaking' : agentStatus.state;
   const badge = STATE_LABEL_VI[displayState] || STATE_LABEL_VI.idle;
 
@@ -144,12 +150,38 @@ export const DepartmentRoomCard: React.FC<DepartmentRoomCardProps> = ({
         </div>
       </div>
 
+      {agentStatus.currentActivity && (
+        <div className="text-[10.5px] text-sky-100 leading-snug px-2 py-1.5 rounded-lg bg-sky-500/15 border border-sky-400/35">
+          <span className="font-semibold text-sky-200">Đang thực hiện: </span>
+          {agentStatus.currentActivity}
+        </div>
+      )}
+
       {stepData?.summary && (
         <div className="text-[10.5px] text-slate-200 leading-snug px-2 py-1.5 rounded-lg glass-subcard line-clamp-2">
           <span className="font-semibold text-cyan-200">Kết quả gần nhất: </span>
           {stepData.summary}
         </div>
       )}
+
+      {selectedTask &&
+        ((agentId === 'QaAgent' && (selectedTask.status === 'awaiting_qa_decision' || qaErrCount > 0)) ||
+          (agentId === 'ReviewAgent' && selectedTask.status === 'awaiting_approval')) && (
+          <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/45 text-[10px]">
+            <span className="font-semibold text-amber-100 truncate">
+              {agentId === 'QaAgent'
+                ? `QA phát hiện ${qaErrCount} lỗi (${selectedTask.qaVerification?.score ?? '--'}/100)`
+                : 'Đang chờ Tổng Duyệt (Prompt chỉnh sửa hoặc Duyệt GitHub)'}
+            </span>
+            <button
+              type="button"
+              onClick={() => onOpenInspector(agentId)}
+              className="px-2 py-0.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold shrink-0 transition"
+            >
+              Xử Lý Ngay
+            </button>
+          </div>
+        )}
 
       {testResult && testResult.agentId === agentId && (
         <div

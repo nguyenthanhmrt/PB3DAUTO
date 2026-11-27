@@ -3,6 +3,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
+import { packageProjectRelease } from './release-packager.js';
+import {
+  detectTestEnvironment,
+  manageAndroidEmulator,
+  manageApkStart,
+  runProjectRuntimeTests,
+} from './app-test-runner.js';
+import { scanInstalledSkills } from './skill-registry.js';
+import {
+  createAgyQuotaTracker,
+  parseAgyModelsOutput,
+  classifyAgyQuotaError,
+} from './agy-quota-manager.js';
+import { createLiveAgentHub } from './live-agent-hub.js';
 
 const PORT = Number(process.env.CIT_VOICE_BRIDGE_PORT || process.env.PORT || 5050);
 const HOST = process.env.CIT_VOICE_BRIDGE_HOST || '127.0.0.1';
@@ -13,6 +27,7 @@ const EXPLICIT_ENTRY = (process.env.CIT_VOICE_ENTRY || '').trim();
 const AUTO_START = process.env.CIT_VOICE_AUTO_START === '1';
 
 const DEFAULT_EXPORT_DIR = path.resolve(process.cwd(), 'exports');
+const DEFAULT_TEST_REPORTS_DIR = path.resolve(process.cwd(), 'test-reports');
 const EXPLICIT_AGY_PATH = (process.env.AGY_CLI_PATH || '').trim();
 const NON_TTS_MANAGEMENT_SCRIPTS = new Set([
   'stop.bat',
@@ -24,6 +39,10 @@ const NON_TTS_MANAGEMENT_SCRIPTS = new Set([
 
 let managedBackendProc = null;
 const antigravityJobs = new Map();
+const runtimeTestJobs = new Map();
+const agyQuotaTracker = createAgyQuotaTracker();
+const liveAgentHub = createLiveAgentHub();
+let agyModelsLastFetchedAt = 0;
 
 function setCorsHeaders(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -557,10 +576,31 @@ async function handleAntigravityExport(req, res) {
     fs.writeFileSync(promptFile, `${promptText}\n`, 'utf8');
     filesWritten.push('PROMPT_CHO_ANTIGRAVITY.txt');
 
+    const fixRequestFile = path.join(projectDir, 'ANTIGRAVITY_FIX_REQUEST.md');
+    const fixRequestMarkdown = String(body?.fixRequestMarkdown || '').trim();
+    if (fixRequestMarkdown) {
+      fs.writeFileSync(fixRequestFile, `${fixRequestMarkdown}\n`, 'utf8');
+      filesWritten.push('ANTIGRAVITY_FIX_REQUEST.md');
+    } else if (fileExists(fixRequestFile)) {
+      try {
+        fs.unlinkSync(fixRequestFile);
+      } catch {
+        // ignore cleanup error
+      }
+    }
+
     const incomingFiles = Array.isArray(body?.files) ? body.files : [];
+    const preserveExistingCode = body?.preserveExistingCode !== false;
     for (const item of incomingFiles) {
       const safe = resolveSafeChildPath(projectDir, item?.relativePath);
       if (!safe) continue;
+      if (
+        preserveExistingCode &&
+        safe.relPosix !== 'antigravity.plan.json' &&
+        fileExists(safe.absPath)
+      ) {
+        continue;
+      }
       fs.mkdirSync(path.dirname(safe.absPath), { recursive: true });
       fs.writeFileSync(safe.absPath, String(item?.content ?? ''), 'utf8');
       filesWritten.push(safe.relPosix);
@@ -786,22 +826,47 @@ function killChildTree(proc) {
 }
 
 function execFileAsync(cmd, args, opts = {}) {
+  const isWinBatch =
+    process.platform === 'win32' && /\.(cmd|bat)$/i.test(String(cmd));
+  const mergedEnv = {
+    ...process.env,
+    CI: 'true',
+    ...(opts.env || {}),
+  };
+
   return new Promise((resolve) => {
-    execFile(
-      cmd,
-      args,
-      { windowsHide: true, timeout: 30000, maxBuffer: 2 * 1024 * 1024, ...opts },
-      (err, stdout, stderr) => {
-        const code = err && typeof err.code === 'number' ? err.code : err ? 1 : 0;
-        resolve({
-          ok: !err,
-          code,
-          stdout: String(stdout || ''),
-          stderr: String(stderr || ''),
-          error: err ? err.message : '',
-        });
-      },
-    );
+    try {
+      execFile(
+        cmd,
+        args,
+        {
+          windowsHide: true,
+          timeout: 30000,
+          maxBuffer: 2 * 1024 * 1024,
+          shell: isWinBatch,
+          ...opts,
+          env: mergedEnv,
+        },
+        (err, stdout, stderr) => {
+          const code = err && typeof err.code === 'number' ? err.code : err ? 1 : 0;
+          resolve({
+            ok: !err,
+            code,
+            stdout: String(stdout || ''),
+            stderr: String(stderr || ''),
+            error: err ? err.message : '',
+          });
+        },
+      );
+    } catch (syncErr) {
+      resolve({
+        ok: false,
+        code: 1,
+        stdout: '',
+        stderr: '',
+        error: syncErr instanceof Error ? syncErr.message : String(syncErr),
+      });
+    }
   });
 }
 
@@ -851,6 +916,54 @@ async function handleAgyTestCli(req, res) {
   });
 }
 
+function parseFallbacksParam(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw.map((x) => String(x || '').trim()).filter(Boolean);
+  }
+  return String(raw)
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+async function refreshAgyModelsCatalog(agyPathHint, force = false) {
+  const now = Date.now();
+  if (!force && agyModelsLastFetchedAt > 0 && now - agyModelsLastFetchedAt < 60000) {
+    return {
+      ok: true,
+      agyPath: detectAgyCli(agyPathHint) || '',
+      cached: true,
+    };
+  }
+  const agyExe = detectAgyCli(agyPathHint);
+  if (!agyExe) {
+    return {
+      ok: false,
+      agyPath: '',
+      cached: false,
+      error: 'Không tìm thấy agy.exe trên máy (~\\.gemini\\bin\\agy.exe hoặc AGY_CLI_PATH).',
+    };
+  }
+  const res = await execFileAsync(agyExe, ['models'], {
+    cwd: process.cwd(),
+    timeout: 15000,
+  });
+  const combined = `${res.stdout || ''}\n${res.stderr || ''}`.trim();
+  const parsed = parseAgyModelsOutput(combined);
+  if (parsed.length > 0) {
+    agyQuotaTracker.setDiscoveredModels(parsed);
+    agyModelsLastFetchedAt = Date.now();
+  }
+  return {
+    ok: res.ok && parsed.length > 0,
+    agyPath: agyExe,
+    cached: false,
+    count: parsed.length,
+    error: res.ok ? '' : combined || res.error || 'Không đọc được danh sách model từ agy.exe.',
+  };
+}
+
 async function handleAgyRunCode(req, res) {
   let body;
   try {
@@ -886,48 +999,74 @@ async function handleAgyRunCode(req, res) {
     modeRaw === 'accept-edits' || modeRaw === 'plan' || modeRaw === 'auto'
       ? modeRaw
       : 'auto';
-  const safeTimeout = Math.min(900, Math.max(30, Number(body?.timeoutSec) || 300));
-  const model = String(body?.model || '').trim();
+  const targetPlatform = String(body?.targetPlatform || 'both').trim();
+  const safeTimeout = Math.min(900, Math.max(30, Number(body?.timeoutSec) || 600));
+  const requestedModel = String(body?.model || '').trim();
+  const autoSwitchModel = body?.autoSwitchModel !== false;
+  const fallbackModels = parseFallbacksParam(body?.fallbackModels);
+  const quotaCooldownSec = Math.max(60, Number(body?.quotaCooldownSec) || 900);
+  const quotaWarnThreshold = Math.max(1, Number(body?.quotaWarnThreshold) || 1);
+
+  if (agyModelsLastFetchedAt === 0) {
+    await refreshAgyModelsCatalog(agyExe, false);
+  }
+
+  const candidateChain = agyQuotaTracker.buildCandidateChain(requestedModel, fallbackModels);
+  const initialSwitches = [];
+  let startModel = requestedModel;
+
+  if (autoSwitchModel && candidateChain.length > 0) {
+    const picked = agyQuotaTracker.pickNextAvailableModel(candidateChain);
+    if (picked === null) {
+      const overview = agyQuotaTracker.getOverview({
+        configuredFallbacks: fallbackModels,
+        warnThreshold: quotaWarnThreshold,
+      });
+      sendJson(res, 429, {
+        ok: false,
+        code: 'AGY_QUOTA_EXHAUSTED',
+        error:
+          overview.warningMessage ||
+          'Tất cả model Antigravity trong danh sách đều đã hết hạn mức.',
+        quotaOverview: overview,
+      });
+      return;
+    }
+    if (requestedModel && picked !== requestedModel) {
+      const preReason = 'Model ưu tiên đang hết hạn mức — chuyển trước khi chạy';
+      agyQuotaTracker.recordModelSwitch(requestedModel, picked, preReason);
+      initialSwitches.push({
+        fromModel: requestedModel,
+        toModel: picked,
+        reason: preReason,
+        timestamp: Date.now(),
+      });
+    }
+    startModel = picked;
+  }
+
   const rawTitle = String(body?.title || path.basename(targetDir)).replace(/[\r\n]+/g, ' ').trim();
-  const customDirective = String(body?.prompt || '').replace(/[\r\n]+/g, ' ').trim();
+  const rawCustomDirective = String(body?.prompt || '').trim();
+  let customDirective = rawCustomDirective.replace(/[\r\n]+/g, ' ').trim();
+  if (customDirective.length > 1400) {
+    try {
+      fs.writeFileSync(
+        path.join(targetDir, 'ANTIGRAVITY_FIX_REQUEST.md'),
+        `${rawCustomDirective}\n`,
+        'utf8',
+      );
+      customDirective = `Hay doc ky file ANTIGRAVITY_FIX_REQUEST.md va ANTIGRAVITY_HANDOFF.md trong thu muc du an "${rawTitle}" (nen tang: ${targetPlatform}). KHONG viet lai toan bo neu da co ma nguon; hay sua triet de moi loi duoc neu (TypeScript, entrypoint index.html -> src/main.tsx, giao dien, unit test va build dist/index.html voi Vite base './'), roi chay npm install && npx tsc --noEmit && npm test && npm run build cho toi khi tat ca PASS.`;
+    } catch {
+      customDirective = customDirective.slice(0, 1400);
+    }
+  }
   const directive =
     customDirective ||
-    `Hay doc file ANTIGRAVITY_HANDOFF.md trong thu muc du an "${rawTitle}", tao va hoan thien ma nguon + unit test day du theo dac ta, chay kiem tra compile/test/build va tom tat ngan gon bang tieng Viet nhung gi da hoan thanh.`;
+    `Hay doc file ANTIGRAVITY_HANDOFF.md trong thu muc du an "${rawTitle}" (uu tien Yeu Cau Goc Tu Nguoi Dung o Muc 2, nen tang: ${targetPlatform}) va cac SKILL.md duoc liet ke trong muc Ky Nang Chuyen Mon. BAT BUOC tao theo thu tu Vertical Slice de khong bi thieu giao dien neu qua gio: (1) package.json co scripts typecheck/test/build + vite.config.ts base:'./'; (2) index.html, src/main.tsx va src/App.tsx chay thuc te day du tinh nang (khong stub/placeholder); (3) logic nghiep vu trong src/core/ va it nhat 1 file unit test chay duoc trong tests/*.test.ts. Sau do chay npm install, npx tsc --noEmit, npm test va npm run build de xuat dist/index.html, sua loi toi khi tat ca PASS, roi tom tat ngan gon bang tieng Viet.`;
 
   const beforeFiles = listWorkspaceFilesWithStats(targetDir);
   const startedAt = Date.now();
   const jobId = `agy-${startedAt}-${Math.random().toString(36).slice(2, 7)}`;
-
-  const args = [
-    '--print',
-    directive,
-    '--mode',
-    safeMode,
-    '--output-format',
-    'text',
-    '--print-timeout',
-    `${safeTimeout}s`,
-    '--add-dir',
-    targetDir,
-  ];
-  if (model) {
-    args.push('--model', model);
-  }
-
-  let proc;
-  try {
-    proc = spawn(agyExe, args, {
-      cwd: targetDir,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-  } catch (err) {
-    sendJson(res, 500, {
-      ok: false,
-      error: err instanceof Error ? err.message : 'Không khởi chạy được tiến trình agy.exe.',
-    });
-    return;
-  }
 
   const job = {
     id: jobId,
@@ -938,9 +1077,28 @@ async function handleAgyRunCode(req, res) {
     completedAt: null,
     exitCode: null,
     stdoutTail: '',
-    stderrTail: '',
+    stderrTail:
+      initialSwitches.length > 0
+        ? `[Bridge] ${initialSwitches[0].fromModel} đang tạm hết hạn mức → tự động chọn ${initialSwitches[0].toModel}.\n`
+        : '',
     filesChanged: [],
-    proc,
+    beforeFiles,
+    lastLiveScanAt: startedAt,
+    liveStage: startModel
+      ? `Đang khởi động agy.exe (${startModel})...`
+      : 'Đang khởi động agy.exe...',
+    requestedModel: requestedModel || startModel || '',
+    activeModel: startModel || '',
+    attemptedModels: [],
+    modelSwitches: initialSwitches,
+    quotaError: false,
+    quotaWarning: null,
+    autoSwitchModel,
+    fallbackModels,
+    quotaCooldownSec,
+    quotaWarnThreshold,
+    proc: null,
+    killWatchdog: null,
   };
   antigravityJobs.set(jobId, job);
 
@@ -953,26 +1111,7 @@ async function handleAgyRunCode(req, res) {
     }
   }
 
-  const killWatchdog = setTimeout(() => {
-    if (job.status === 'running') {
-      job.stderrTail = appendTail(
-        job.stderrTail,
-        `\n[Bridge] Đã vượt quá thời gian chờ ${safeTimeout + 15}s.`,
-        16384,
-      );
-      killChildTree(proc);
-    }
-  }, (safeTimeout + 15) * 1000);
-
-  proc.stdout?.on('data', (chunk) => {
-    job.stdoutTail = appendTail(job.stdoutTail, chunk.toString('utf8'), 65536);
-  });
-  proc.stderr?.on('data', (chunk) => {
-    job.stderrTail = appendTail(job.stderrTail, chunk.toString('utf8'), 16384);
-  });
-
-  proc.on('close', (code) => {
-    clearTimeout(killWatchdog);
+  function finalizeFilesChanged() {
     const afterFiles = listWorkspaceFilesWithStats(targetDir);
     const changed = [];
     for (const [rel, mtime] of afterFiles.entries()) {
@@ -982,34 +1121,227 @@ async function handleAgyRunCode(req, res) {
       }
     }
     job.filesChanged = changed.slice(0, 120);
-    job.exitCode = typeof code === 'number' ? code : null;
-    job.completedAt = Date.now();
-    if (job.status !== 'cancelled') {
-      job.status = code === 0 ? 'completed' : 'failed';
-    }
-    job.proc = null;
-    console.log(
-      `[agy] Job ${jobId} finished (${job.status}, code=${code}, filesChanged=${job.filesChanged.length})`,
-    );
-  });
+  }
 
-  proc.on('error', (err) => {
-    clearTimeout(killWatchdog);
-    job.stderrTail = appendTail(job.stderrTail, `\n${err.message}`, 16384);
-    if (job.status !== 'cancelled') {
+  function buildQuotaWarningSnapshot(forceExhausted = false) {
+    const overview = agyQuotaTracker.getOverview({
+      configuredFallbacks: fallbackModels,
+      warnThreshold: quotaWarnThreshold,
+    });
+    if (forceExhausted || overview.warningLevel === 'exhausted') {
+      return {
+        level: 'exhausted',
+        message:
+          overview.warningMessage ||
+          'Tất cả model Antigravity đều đã hết hạn mức. Vui lòng chờ hồi phục hoặc Reset hạn mức.',
+        earliestResetAt: overview.earliestResetAt,
+        exhaustedCount: overview.exhaustedCount,
+        availableCount: overview.availableCount,
+      };
+    }
+    if (overview.warningLevel === 'low') {
+      return {
+        level: 'low',
+        message: overview.warningMessage,
+        earliestResetAt: overview.earliestResetAt,
+        exhaustedCount: overview.exhaustedCount,
+        availableCount: overview.availableCount,
+      };
+    }
+    return null;
+  }
+
+  function launchAttempt(currentModel, attemptIndex) {
+    if (job.status === 'cancelled') return;
+
+    const modelLabel = currentModel || 'default';
+    job.activeModel = currentModel || '';
+    if (!job.attemptedModels.includes(modelLabel)) {
+      job.attemptedModels.push(modelLabel);
+    }
+
+    const args = [
+      '--print',
+      directive,
+      '--mode',
+      safeMode,
+      ...(safeMode !== 'plan' ? ['--dangerously-skip-permissions'] : []),
+      '--output-format',
+      'text',
+      '--print-timeout',
+      `${safeTimeout}s`,
+      '--add-dir',
+      targetDir,
+    ];
+    if (currentModel) {
+      args.push('--model', currentModel);
+    }
+
+    let proc;
+    try {
+      proc = spawn(agyExe, args, {
+        cwd: targetDir,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (err) {
+      job.stderrTail = appendTail(
+        job.stderrTail,
+        `\n${err instanceof Error ? err.message : 'Không khởi chạy được tiến trình agy.exe.'}`,
+        16384,
+      );
       job.status = 'failed';
+      job.completedAt = Date.now();
+      job.proc = null;
+      return;
     }
-    job.completedAt = Date.now();
-    job.proc = null;
-  });
 
-  console.log(`[agy] Started job ${jobId} (${safeMode}) in ${targetDir}`);
+    job.proc = proc;
+    let attemptStdout = '';
+    let attemptStderr = '';
+
+    const killWatchdog = setTimeout(() => {
+      if (job.status === 'running' && job.proc === proc) {
+        job.stderrTail = appendTail(
+          job.stderrTail,
+          `\n[Bridge] Đã vượt quá thời gian chờ ${safeTimeout + 15}s (${modelLabel}).`,
+          16384,
+        );
+        killChildTree(proc);
+      }
+    }, (safeTimeout + 15) * 1000);
+    job.killWatchdog = killWatchdog;
+
+    proc.stdout?.on('data', (chunk) => {
+      const txt = chunk.toString('utf8');
+      attemptStdout = appendTail(attemptStdout, txt, 65536);
+      job.stdoutTail = appendTail(job.stdoutTail, txt, 65536);
+    });
+    proc.stderr?.on('data', (chunk) => {
+      const txt = chunk.toString('utf8');
+      attemptStderr = appendTail(attemptStderr, txt, 16384);
+      job.stderrTail = appendTail(job.stderrTail, txt, 16384);
+    });
+
+    proc.on('close', (code) => {
+      clearTimeout(killWatchdog);
+      if (job.killWatchdog === killWatchdog) {
+        job.killWatchdog = null;
+      }
+
+      if (job.status === 'cancelled') {
+        finalizeFilesChanged();
+        job.exitCode = typeof code === 'number' ? code : null;
+        job.completedAt = Date.now();
+        job.proc = null;
+        return;
+      }
+
+      if (code === 0) {
+        if (currentModel) {
+          agyQuotaTracker.markModelSuccess(currentModel);
+        }
+        finalizeFilesChanged();
+        job.exitCode = 0;
+        job.completedAt = Date.now();
+        job.status = 'completed';
+        job.quotaWarning = buildQuotaWarningSnapshot(false);
+        job.proc = null;
+        console.log(
+          `[agy] Job ${jobId} finished (completed, model=${modelLabel}, filesChanged=${job.filesChanged.length})`,
+        );
+        return;
+      }
+
+      const attemptCombined = `${attemptStderr}\n${attemptStdout}`.trim();
+      const qCheck = classifyAgyQuotaError(attemptCombined, code);
+
+      if (qCheck.isQuotaError) {
+        const appliedCooldown = Math.max(quotaCooldownSec, qCheck.suggestedCooldownSec);
+        agyQuotaTracker.markModelQuotaHit(modelLabel, qCheck.reason, appliedCooldown);
+
+        if (autoSwitchModel && attemptIndex < 4) {
+          const excludeSet = new Set(job.attemptedModels);
+          const nextModel = agyQuotaTracker.pickNextAvailableModel(candidateChain, excludeSet);
+          if (nextModel) {
+            agyQuotaTracker.recordModelSwitch(modelLabel, nextModel, qCheck.reason);
+            job.modelSwitches.push({
+              fromModel: modelLabel,
+              toModel: nextModel,
+              reason: qCheck.reason,
+              timestamp: Date.now(),
+            });
+            job.activeModel = nextModel;
+            job.liveStage = `Hết hạn mức ${modelLabel} → tự động chuyển sang ${nextModel}...`;
+            job.stderrTail = appendTail(
+              job.stderrTail,
+              `\n[Bridge] Hết hạn mức ${modelLabel} → tự động chuyển sang ${nextModel} (${qCheck.reason}).\n`,
+              16384,
+            );
+            console.warn(
+              `[agy] Job ${jobId} quota hit on ${modelLabel}, failing over to ${nextModel}`,
+            );
+            launchAttempt(nextModel, attemptIndex + 1);
+            return;
+          }
+        }
+
+        finalizeFilesChanged();
+        job.exitCode = typeof code === 'number' ? code : null;
+        job.completedAt = Date.now();
+        job.status = 'failed';
+        job.quotaError = true;
+        job.quotaWarning = buildQuotaWarningSnapshot(true);
+        job.proc = null;
+        console.warn(`[agy] Job ${jobId} stopped: quota exhausted on ${modelLabel}`);
+        return;
+      }
+
+      finalizeFilesChanged();
+      job.exitCode = typeof code === 'number' ? code : null;
+      job.completedAt = Date.now();
+      job.status = 'failed';
+      if (code === 3 && job.filesChanged.length > 0) {
+        job.stderrTail = appendTail(
+          job.stderrTail,
+          `\n[Bridge] agy.exe hết thời gian chờ (exit 3) nhưng đã tạo/cập nhật ${job.filesChanged.length} tệp — Bước 7 QA sẽ kiểm tra trực tiếp các tệp này.`,
+          16384,
+        );
+      }
+      job.proc = null;
+      console.log(
+        `[agy] Job ${jobId} finished (${job.status}, code=${code}, model=${modelLabel}, filesChanged=${job.filesChanged.length})`,
+      );
+    });
+
+    proc.on('error', (err) => {
+      clearTimeout(killWatchdog);
+      if (job.killWatchdog === killWatchdog) {
+        job.killWatchdog = null;
+      }
+      job.stderrTail = appendTail(job.stderrTail, `\n${err.message}`, 16384);
+      if (job.status !== 'cancelled') {
+        job.status = 'failed';
+      }
+      job.completedAt = Date.now();
+      job.proc = null;
+    });
+  }
+
+  console.log(
+    `[agy] Started job ${jobId} (${safeMode}, model=${startModel || 'default'}) in ${targetDir}`,
+  );
+  launchAttempt(startModel, 0);
+
   sendJson(res, 202, {
     ok: true,
     jobId,
     status: 'running',
     agyPath: agyExe,
     projectDir: targetDir,
+    requestedModel: job.requestedModel,
+    activeModel: job.activeModel,
+    modelSwitches: job.modelSwitches,
   });
 }
 
@@ -1019,7 +1351,52 @@ function handleAgyJobStatus(_req, res, jobId) {
     sendJson(res, 404, { ok: false, error: `Không tìm thấy job Antigravity: ${jobId}` });
     return;
   }
+
+  const now = Date.now();
+  if (job.status === 'running' && now - (job.lastLiveScanAt || 0) >= 2000) {
+    job.lastLiveScanAt = now;
+    try {
+      const currentFiles = listWorkspaceFilesWithStats(job.projectDir);
+      const changed = [];
+      for (const [rel, mtime] of currentFiles.entries()) {
+        const prevMtime = job.beforeFiles?.get(rel);
+        if (prevMtime === undefined || mtime > Math.max(prevMtime, job.startedAt - 200)) {
+          changed.push(rel);
+        }
+      }
+      job.filesChanged = changed.slice(0, 120);
+
+      const hasDist =
+        fileExists(path.join(job.projectDir, 'dist', 'index.html')) ||
+        fileExists(path.join(job.projectDir, 'dist', 'renderer', 'index.html')) ||
+        fileExists(path.join(job.projectDir, 'build', 'index.html'));
+      const hasNodeModules = fileExists(path.join(job.projectDir, 'node_modules'));
+      const hasPkg = fileExists(path.join(job.projectDir, 'package.json'));
+      const modelSuffix = job.activeModel ? ` [${job.activeModel}]` : '';
+
+      if (hasDist) {
+        job.liveStage = `Đã build dist/index.html${modelSuffix} (${changed.length} tệp cập nhật)...`;
+      } else if (hasNodeModules) {
+        job.liveStage = `Đã cài dependencies, đang code & test${modelSuffix} (${changed.length} tệp)...`;
+      } else if (hasPkg) {
+        job.liveStage = `Đang tạo mã nguồn & cài gói${modelSuffix} (${changed.length} tệp)...`;
+      } else if (changed.length > 0) {
+        job.liveStage = `Đang khởi tạo mã nguồn${modelSuffix} (${changed.length} tệp)...`;
+      } else {
+        job.liveStage = `Đang đọc đặc tả ANTIGRAVITY_HANDOFF.md${modelSuffix}...`;
+      }
+    } catch {
+      // ignore transient filesystem scan errors
+    }
+  }
+
   const combinedOutput = (job.stdoutTail || job.stderrTail || '').trim();
+  const elapsedMs = Math.max(0, (job.completedAt || now) - job.startedAt);
+  const quotaOverview = agyQuotaTracker.getOverview({
+    configuredFallbacks: job.fallbackModels || [],
+    warnThreshold: job.quotaWarnThreshold || 1,
+  });
+
   sendJson(res, 200, {
     ok: true,
     jobId: job.id,
@@ -1028,9 +1405,18 @@ function handleAgyJobStatus(_req, res, jobId) {
     agyPath: job.agyPath,
     startedAt: job.startedAt,
     completedAt: job.completedAt,
+    elapsedMs,
+    liveStage: job.liveStage || '',
     exitCode: job.exitCode,
     output: combinedOutput,
     filesChanged: job.filesChanged,
+    requestedModel: job.requestedModel || '',
+    activeModel: job.activeModel || '',
+    attemptedModels: job.attemptedModels || [],
+    modelSwitches: job.modelSwitches || [],
+    quotaError: Boolean(job.quotaError),
+    quotaWarning: job.quotaWarning || null,
+    quotaOverview,
   });
 }
 
@@ -1043,6 +1429,10 @@ function handleAgyJobCancel(_req, res, jobId) {
   if (job.status === 'running') {
     job.status = 'cancelled';
     job.completedAt = Date.now();
+    if (job.killWatchdog) {
+      clearTimeout(job.killWatchdog);
+      job.killWatchdog = null;
+    }
     killChildTree(job.proc);
   }
   sendJson(res, 200, {
@@ -1238,6 +1628,38 @@ const QA_SECRET_PATTERNS = [
   { name: 'Secret API Key', regex: /\bsk-(?:proj-|live-|test-)?[0-9A-Za-z_-]{20,}/ },
 ];
 
+function isScaffoldOnlyFile(targetDir, rel) {
+  const norm = String(rel || '').replace(/\\/g, '/');
+  if (norm.startsWith('snippets/')) return true;
+  if (norm === 'src/core/bootstrap.ts') {
+    try {
+      const text = fs.readFileSync(path.join(targetDir, rel), 'utf8');
+      return text.includes("pipelineStage: 'antigravity-autocode'");
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function hasBuiltRunnableOutput(targetDir) {
+  const htmlEntries = [
+    path.join(targetDir, 'dist', 'index.html'),
+    path.join(targetDir, 'dist', 'renderer', 'index.html'),
+    path.join(targetDir, 'build', 'index.html'),
+    path.join(targetDir, 'out', 'index.html'),
+  ];
+  if (htmlEntries.some((p) => fileExists(p))) return true;
+  const binDirs = [
+    path.join(targetDir, 'src-tauri', 'target', 'release'),
+    path.join(targetDir, 'dist-electron'),
+    path.join(targetDir, 'release'),
+    path.join(targetDir, 'build', 'outputs', 'apk'),
+    path.join(targetDir, 'android', 'app', 'build', 'outputs', 'apk'),
+  ];
+  return binDirs.some((d) => fileExists(d));
+}
+
 async function handleAntigravityQaCheck(req, res) {
   let body;
   try {
@@ -1248,6 +1670,7 @@ async function handleAntigravityQaCheck(req, res) {
   }
 
   const rawDir = String(body?.projectDir || '').trim();
+  const targetPlatform = String(body?.targetPlatform || 'both').trim();
   if (!rawDir) {
     sendJson(res, 400, { ok: false, error: 'Thiếu đường dẫn projectDir để kiểm thử QA.' });
     return;
@@ -1263,6 +1686,7 @@ async function handleAntigravityQaCheck(req, res) {
     const filesMap = listWorkspaceFilesWithStats(targetDir, 500);
     const checks = [];
     const issues = [];
+    const errorDetails = [];
     let score = 100;
 
     // 1. Tài liệu bàn giao ANTIGRAVITY_HANDOFF.md
@@ -1281,11 +1705,23 @@ async function handleAntigravityQaCheck(req, res) {
     if (!handoffOk) {
       score -= 35;
       issues.push(handoffDetail);
+      errorDetails.push({
+        id: 'qa-handoff-missing',
+        code: 'QA-DOC-101',
+        category: 'structure',
+        severity: 'error',
+        title: 'Thiếu hoặc rỗng tài liệu ANTIGRAVITY_HANDOFF.md',
+        file: 'ANTIGRAVITY_HANDOFF.md',
+        message: handoffDetail,
+        suggestedFix: 'Xuất lại ANTIGRAVITY_HANDOFF.md đầy đủ đặc tả từ Bước 6 Antigravity.',
+      });
     }
     checks.push({
       id: 'handoff_doc',
       label: 'Tài liệu bàn giao & đặc tả',
       passed: handoffOk,
+      severity: handoffOk ? undefined : 'error',
+      file: 'ANTIGRAVITY_HANDOFF.md',
       detail: handoffDetail,
     });
 
@@ -1311,11 +1747,23 @@ async function handleAntigravityQaCheck(req, res) {
     if (!planOk) {
       score -= 20;
       issues.push(planDetail);
+      errorDetails.push({
+        id: 'qa-plan-invalid',
+        code: 'QA-JSON-102',
+        category: 'structure',
+        severity: 'error',
+        title: 'Lỗi tệp kế hoạch thực thi antigravity.plan.json',
+        file: 'antigravity.plan.json',
+        message: planDetail,
+        suggestedFix: 'Khởi tạo lại antigravity.plan.json chuẩn JSON hợp lệ trong workspace.',
+      });
     }
     checks.push({
       id: 'plan_json',
       label: 'Cấu hình kế hoạch thực thi',
       passed: planOk,
+      severity: planOk ? undefined : 'error',
+      file: 'antigravity.plan.json',
       detail: planDetail,
     });
 
@@ -1333,18 +1781,36 @@ async function handleAntigravityQaCheck(req, res) {
         // ignore vanished file
       }
     }
-    const codeOk = codeFiles.length >= 1;
+    const pkgPath = path.join(targetDir, 'package.json');
+    const realCodeFiles = codeFiles.filter((rel) => !isScaffoldOnlyFile(targetDir, rel));
+    const hasPkgJson = fileExists(pkgPath);
+    const codeOk = realCodeFiles.length >= 1 || hasPkgJson;
     const codeDetail = codeOk
-      ? `Phát hiện ${codeFiles.length} tệp mã nguồn (${codeFiles.slice(0, 3).join(', ')}${codeFiles.length > 3 ? '...' : ''}).`
-      : 'Chưa có tệp mã nguồn thực tế (> 0 byte) trong workspace.';
+      ? realCodeFiles.length >= 1
+        ? `Phát hiện ${realCodeFiles.length} tệp mã nguồn thực tế (${realCodeFiles.slice(0, 3).join(', ')}${realCodeFiles.length > 3 ? '...' : ''}).`
+        : 'Đã có package.json khởi tạo dự án.'
+      : codeFiles.length > 0
+        ? 'Workspace chỉ có tệp khung mẫu, chưa có mã nguồn ứng dụng thực tế từ Antigravity Auto-Code.'
+        : 'Chưa có tệp mã nguồn thực tế (> 0 byte) trong workspace.';
     if (!codeOk) {
       score -= 35;
       issues.push(codeDetail);
+      errorDetails.push({
+        id: 'qa-missing-sources',
+        code: 'QA-SRC-103',
+        category: 'structure',
+        severity: 'critical',
+        title: 'Chưa có mã nguồn thực tế sau Bước 6 Antigravity',
+        file: 'src/',
+        message: codeDetail,
+        suggestedFix: 'Bấm đưa về Bước 6 Antigravity Auto-Code để sinh mã nguồn dự án hoàn chỉnh.',
+      });
     }
     checks.push({
       id: 'source_files',
       label: 'Tệp mã nguồn sau Bước 6',
       passed: codeOk,
+      severity: codeOk ? undefined : 'critical',
       detail: codeDetail,
     });
 
@@ -1355,16 +1821,28 @@ async function handleAntigravityQaCheck(req, res) {
       if (scannedCount >= 150) break;
       const ext = path.extname(rel).toLowerCase();
       if (QA_BINARY_EXTENSIONS.has(ext)) continue;
+      const isTestFile =
+        /(?:^|\/)(?:tests?|__tests__|spec)\//i.test(rel) ||
+        /\.(?:test|spec)\.[jt]sx?$/i.test(rel);
       const fullPath = path.join(targetDir, rel);
       try {
         const st = fs.statSync(fullPath);
         if (st.size === 0 || st.size > 256 * 1024) continue;
         scannedCount += 1;
-        const rawText = fs.readFileSync(fullPath, 'utf8').replace(/\[REDACTED_[A-Z0-9_]+\]/g, '');
-        for (const pat of QA_SECRET_PATTERNS) {
-          if (pat.regex.test(rawText)) {
-            secretHits.push(`${rel} (${pat.name})`);
-            break;
+        const lines = fs.readFileSync(fullPath, 'utf8').split(/\r?\n/);
+        for (let li = 0; li < lines.length; li += 1) {
+          const cleanLine = lines[li].replace(/\[REDACTED_[A-Z0-9_]+\]/g, '');
+          if (
+            isTestFile &&
+            /(?:1234567890|abcdef|000000|xxxxxx|dummy|fake|placeholder|example)/i.test(cleanLine)
+          ) {
+            continue;
+          }
+          for (const pat of QA_SECRET_PATTERNS) {
+            if (pat.regex.test(cleanLine)) {
+              secretHits.push({ rel, line: li + 1, name: pat.name });
+              break;
+            }
           }
         }
       } catch {
@@ -1374,59 +1852,227 @@ async function handleAntigravityQaCheck(req, res) {
     const secretOk = secretHits.length === 0;
     const secretDetail = secretOk
       ? `Đã quét ${scannedCount} tệp: an toàn, không rò rỉ khóa bí mật.`
-      : `Phát hiện chuỗi bí mật nghi rò rỉ trong: ${secretHits.slice(0, 3).join(', ')}.`;
+      : `Phát hiện chuỗi bí mật nghi rò rỉ trong: ${secretHits
+          .slice(0, 3)
+          .map((h) => `${h.rel}:${h.line} (${h.name})`)
+          .join(', ')}.`;
     if (!secretOk) {
       score -= 40;
       issues.push(secretDetail);
+      secretHits.slice(0, 5).forEach((hit, idx) => {
+        errorDetails.push({
+          id: `qa-secret-${idx}`,
+          code: 'QA-SEC-001',
+          category: 'security',
+          severity: 'critical',
+          title: `Rò rỉ ${hit.name} trong mã nguồn`,
+          file: hit.rel,
+          line: hit.line,
+          message: `Phát hiện ${hit.name} chưa được che chắn tại ${hit.rel}:${hit.line}.`,
+          suggestedFix: 'Di chuyển secret sang biến môi trường .env và kiểm tra .gitignore trước khi commit.',
+        });
+      });
     }
     checks.push({
       id: 'secret_scan',
       label: 'Quét bảo mật Secret / API Key',
       passed: secretOk,
+      severity: secretOk ? undefined : 'critical',
+      file: secretHits[0]?.rel,
       detail: secretDetail,
     });
 
-    // 5. Chạy npm test / build nếu dự án có package.json + node_modules
-    const pkgPath = path.join(targetDir, 'package.json');
+    function stripAnsi(text) {
+      return String(text || '').replace(/\u001b\[[0-9;]*m/g, '');
+    }
+
+    // 4b. Kiểm tra file entrypoint trong index.html (ví dụ <script type="module" src="/src/main.tsx">)
+    const indexHtmlPath = path.join(targetDir, 'index.html');
+    if (fileExists(indexHtmlPath)) {
+      try {
+        const htmlRaw = fs.readFileSync(indexHtmlPath, 'utf8');
+        const scriptMatches = [...htmlRaw.matchAll(/<script[^>]+src=["']([^"']+)["'][^>]*>/gi)];
+        const missingEntries = [];
+        for (const m of scriptMatches) {
+          const rawSrc = String(m[1] || '').trim();
+          if (!rawSrc || /^(https?:)?\/\//i.test(rawSrc) || rawSrc.startsWith('data:')) {
+            continue;
+          }
+          const cleanRel = rawSrc.replace(/^\.?\//, '').split('?')[0];
+          if (cleanRel && !fileExists(path.join(targetDir, cleanRel))) {
+            missingEntries.push(cleanRel);
+          }
+        }
+        if (missingEntries.length > 0) {
+          score -= 25;
+          const entryMsg = `index.html tham chiếu tệp entrypoint chưa tồn tại: ${missingEntries.join(', ')}`;
+          issues.push(entryMsg);
+          errorDetails.push({
+            id: 'qa-entry-missing',
+            code: 'QA-ENTRY-MISSING',
+            category: 'build',
+            severity: 'critical',
+            title: `Thiếu tệp khởi chạy UI (${missingEntries[0]})`,
+            file: missingEntries[0],
+            message: entryMsg,
+            suggestedFix: `Tạo ngay ${missingEntries.join(', ')} cùng thành phần App chính (src/App.tsx) rồi chạy npm run build.`,
+          });
+          checks.push({
+            id: 'html_entrypoint',
+            label: 'Tệp entrypoint của index.html',
+            passed: false,
+            severity: 'critical',
+            file: missingEntries[0],
+            detail: entryMsg,
+          });
+        }
+      } catch {
+        // ignore unreadable index.html
+      }
+    }
+
+    // 5. Chạy npm install (nếu thiếu node_modules), tsc --noEmit, npm test và npm run build (không short-circuit!)
+    const tsconfigPath = path.join(targetDir, 'tsconfig.json');
     const nodeModulesPath = path.join(targetDir, 'node_modules');
     let npmOk = true;
-    let npmDetail = 'Không có package.json + node_modules trong workspace — bỏ qua kiểm tra npm runtime.';
+    let npmInstalled = fileExists(nodeModulesPath);
+    let npmDetail = 'Không có package.json trong workspace — bỏ qua kiểm tra npm runtime.';
+    let npmRawTail = '';
     let npmScriptRan = '';
+    let hasBuildScript = false;
 
-    if (fileExists(pkgPath) && fileExists(nodeModulesPath)) {
+    if (hasPkgJson) {
       try {
         const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
         const scripts = pkg && typeof pkg.scripts === 'object' ? pkg.scripts : {};
+        hasBuildScript = typeof scripts.build === 'string' && Boolean(scripts.build.trim());
         const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+        const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
         const ranList = [];
 
+        if (!npmInstalled) {
+          ranList.push('npm install');
+          const installRes = await execFileAsync(
+            npmCmd,
+            ['install', '--no-audit', '--no-fund'],
+            { cwd: targetDir, timeout: 150000 },
+          );
+          if (installRes.ok && fileExists(nodeModulesPath)) {
+            npmInstalled = true;
+          } else {
+            npmOk = false;
+            const errTail = stripAnsi(appendTail(installRes.stderr || '', installRes.stdout || '', 1200)).trim();
+            npmRawTail = appendTail(npmRawTail, `\n[npm install]\n${errTail}`, 1600);
+            const msg = `npm install thất bại: ${errTail.slice(0, 260) || `exit code ${installRes.code}`}`;
+            issues.push(msg);
+            errorDetails.push({
+              id: 'qa-npm-install-fail',
+              code: 'QA-NPM-INSTALL',
+              category: 'build',
+              severity: 'critical',
+              title: 'Cài đặt phụ thuộc thất bại (npm install)',
+              file: 'package.json',
+              message: msg,
+              suggestedFix: 'Kiểm tra tên gói/phiên bản trong package.json và chạy lại npm install.',
+              rawLog: errTail.slice(0, 800),
+            });
+          }
+        }
+
+        if (npmInstalled && fileExists(tsconfigPath)) {
+          ranList.push('tsc --noEmit');
+          const tscRes = await execFileAsync(npxCmd, ['tsc', '--noEmit'], { cwd: targetDir, timeout: 120000 });
+          if (!tscRes.ok) {
+            npmOk = false;
+            const errTail = stripAnsi(appendTail(tscRes.stdout || '', tscRes.stderr || '', 1200)).trim();
+            npmRawTail = appendTail(npmRawTail, `\n[tsc]\n${errTail}`, 1600);
+            const tsMatches = [...errTail.matchAll(/([^\r\n(]+)\((\d+),(\d+)\):\s*error\s+(TS\d+):\s*([^\r\n]+)/g)];
+            if (tsMatches.length > 0) {
+              tsMatches.slice(0, 5).forEach((m, idx) => {
+                const msgLine = `${m[1].trim()}:${m[2]} ${m[4]} — ${m[5].trim()}`;
+                issues.push(msgLine);
+                errorDetails.push({
+                  id: `qa-tsc-${idx}`,
+                  code: m[4],
+                  category: 'typecheck',
+                  severity: 'error',
+                  title: `Lỗi TypeScript ${m[4]}`,
+                  file: m[1].trim(),
+                  line: Number(m[2]),
+                  message: m[5].trim(),
+                  suggestedFix: `Mở ${m[1].trim()} dòng ${m[2]} và sửa lỗi kiểu dữ liệu ${m[4]}.`,
+                  rawLog: errTail.slice(0, 600),
+                });
+              });
+            } else {
+              const fallbackMsg = `tsc --noEmit thất bại: ${errTail.slice(0, 260) || `exit code ${tscRes.code}`}`;
+              issues.push(fallbackMsg);
+              errorDetails.push({
+                id: 'qa-tsc-fail',
+                code: 'QA-TS-ERR',
+                category: 'typecheck',
+                severity: 'error',
+                title: 'Kiểm tra TypeScript thất bại',
+                message: fallbackMsg,
+                suggestedFix: 'Chạy npx tsc --noEmit tại workspace để xử lý lỗi kiểu trước khi build.',
+                rawLog: errTail.slice(0, 800),
+              });
+            }
+          }
+        }
+
         if (
+          npmInstalled &&
           typeof scripts.test === 'string' &&
           scripts.test.trim() &&
           !scripts.test.includes('no test specified')
         ) {
           ranList.push('npm test');
-          const testRes = await execFileAsync(npmCmd, ['test'], { cwd: targetDir, timeout: 60000 });
+          const testRes = await execFileAsync(npmCmd, ['test'], { cwd: targetDir, timeout: 120000 });
           if (!testRes.ok) {
             npmOk = false;
-            const errTail = appendTail(testRes.stderr || '', testRes.stdout || '', 600).trim();
-            issues.push(`npm test thất bại: ${errTail || `exit code ${testRes.code}`}`);
+            const errTail = stripAnsi(appendTail(testRes.stderr || '', testRes.stdout || '', 1200)).trim();
+            npmRawTail = appendTail(npmRawTail, `\n[npm test]\n${errTail}`, 1600);
+            const msg = `npm test thất bại: ${errTail.slice(0, 260) || `exit code ${testRes.code}`}`;
+            issues.push(msg);
+            errorDetails.push({
+              id: 'qa-npm-test-fail',
+              code: 'QA-TEST-FAIL',
+              category: 'test',
+              severity: 'error',
+              title: 'Unit / Integration Test thất bại (npm test)',
+              message: msg,
+              suggestedFix: 'Bổ sung file *.test.ts/*.test.tsx vào thư mục tests/ (hoặc sửa case test lỗi) và chạy lại npm test.',
+              rawLog: errTail.slice(0, 800),
+            });
           }
         }
 
-        if (npmOk && typeof scripts.build === 'string' && scripts.build.trim()) {
+        if (npmInstalled && hasBuildScript) {
           ranList.push('npm run build');
-          const buildRes = await execFileAsync(npmCmd, ['run', 'build'], { cwd: targetDir, timeout: 60000 });
+          const buildRes = await execFileAsync(npmCmd, ['run', 'build'], { cwd: targetDir, timeout: 120000 });
           if (!buildRes.ok) {
             npmOk = false;
-            const errTail = appendTail(buildRes.stderr || '', buildRes.stdout || '', 600).trim();
-            issues.push(`npm run build thất bại: ${errTail || `exit code ${buildRes.code}`}`);
+            const errTail = stripAnsi(appendTail(buildRes.stderr || '', buildRes.stdout || '', 1200)).trim();
+            npmRawTail = appendTail(npmRawTail, `\n[npm run build]\n${errTail}`, 1600);
+            const msg = `npm run build thất bại: ${errTail.slice(0, 260) || `exit code ${buildRes.code}`}`;
+            issues.push(msg);
+            errorDetails.push({
+              id: 'qa-npm-build-fail',
+              code: 'QA-BUILD-FAIL',
+              category: 'build',
+              severity: 'critical',
+              title: 'Đóng gói sản phẩm thất bại (npm run build)',
+              message: msg,
+              suggestedFix: 'Kiểm tra entrypoint index.html / src/main.tsx và lỗi bundler khi chạy npm run build.',
+              rawLog: errTail.slice(0, 800),
+            });
           }
         }
 
         npmScriptRan = ranList.join(' + ');
         if (ranList.length === 0) {
-          npmDetail = 'Đã có package.json + node_modules nhưng chưa khai báo script test/build.';
+          npmDetail = 'Đã có package.json nhưng chưa khai báo script test/build.';
         } else if (npmOk) {
           npmDetail = `Đã chạy thành công: ${npmScriptRan}.`;
         } else {
@@ -1436,6 +2082,16 @@ async function handleAntigravityQaCheck(req, res) {
         npmOk = false;
         npmDetail = `Lỗi đọc package.json / chạy npm: ${err instanceof Error ? err.message : 'unknown'}`;
         issues.push(npmDetail);
+        errorDetails.push({
+          id: 'qa-npm-exception',
+          code: 'QA-NPM-EX',
+          category: 'build',
+          severity: 'error',
+          title: 'Lỗi thực thi kiểm chứng npm',
+          file: 'package.json',
+          message: npmDetail,
+          suggestedFix: 'Kiểm tra cấu trúc package.json và node_modules trong thư mục dự án.',
+        });
       }
     }
     if (!npmOk) {
@@ -1443,16 +2099,49 @@ async function handleAntigravityQaCheck(req, res) {
     }
     checks.push({
       id: 'npm_verify',
-      label: 'Kiểm chứng npm test / build',
+      label: 'Kiểm chứng TypeScript / test / build',
       passed: npmOk,
+      severity: npmOk ? undefined : 'error',
       detail: npmDetail,
+      ...(npmRawTail ? { rawOutput: npmRawTail.trim() } : {}),
     });
 
+    if (
+      hasPkgJson &&
+      hasBuildScript &&
+      targetPlatform !== 'cli' &&
+      !hasBuiltRunnableOutput(targetDir)
+    ) {
+      const distWarnMsg =
+        'Chưa có dist/index.html hoặc gói chạy đầu ra sau khi build.';
+      score -= 15;
+      issues.push(distWarnMsg);
+      errorDetails.push({
+        id: 'qa-missing-dist-output',
+        code: 'QA-DIST-104',
+        category: 'build',
+        severity: 'warning',
+        title: 'Chưa có đầu ra giao diện/gói chạy sau khi build',
+        file: 'dist/index.html',
+        message: distWarnMsg,
+        suggestedFix:
+          'Bổ sung bước build UI (ví dụ Vite build với base: "./" -> dist/index.html) để đóng gói .exe/.apk/Web không rơi về Web Shell dự phòng.',
+      });
+      checks.push({
+        id: 'build_output',
+        label: 'Đầu ra bản build (dist/index.html / binary)',
+        passed: false,
+        severity: 'warning',
+        file: 'dist/index.html',
+        detail: distWarnMsg,
+      });
+    }
+
     const clampedScore = Math.max(0, Math.min(100, score));
-    const passed = checks.every((c) => c.passed) && issues.length === 0;
+    const passed = checks.every((c) => c.passed) && issues.length === 0 && errorDetails.length === 0;
     const summary = passed
-      ? `QA Đạt (${clampedScore}/100): ${filesMap.size} tệp workspace (${codeFiles.length} tệp mã nguồn), sẵn sàng phát hành GitHub.`
-      : `QA Chưa Đạt (${clampedScore}/100): ${issues.join(' | ')}`;
+      ? `QA Đạt (${clampedScore}/100): ${filesMap.size} tệp workspace (${codeFiles.length} tệp mã nguồn), sẵn sàng sang Tổng Duyệt.`
+      : `QA Chưa Đạt (${clampedScore}/100): Phát hiện ${errorDetails.length || issues.length} lỗi — ${issues[0] || 'Cần kiểm tra chi tiết.'}`;
 
     sendJson(res, 200, {
       ok: true,
@@ -1462,6 +2151,8 @@ async function handleAntigravityQaCheck(req, res) {
       checkedAt: Date.now(),
       checks,
       issues,
+      errorDetails,
+      source: 'bridge',
       workspaceFileCount: filesMap.size,
       codeFileCount: codeFiles.length,
       ...(npmScriptRan ? { npmScriptRan } : {}),
@@ -1574,6 +2265,69 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === 'GET' && pathname === '/api/antigravity/models') {
+    const agyHint = reqUrl.searchParams.get('agyPath') || '';
+    const force = reqUrl.searchParams.get('refresh') === '1';
+    const configuredFallbacks = parseFallbacksParam(reqUrl.searchParams.get('fallbacks'));
+    const warnThreshold = Math.max(1, Number(reqUrl.searchParams.get('warnThreshold')) || 1);
+    const catalogRes = await refreshAgyModelsCatalog(agyHint, force);
+    const overview = agyQuotaTracker.getOverview({
+      configuredFallbacks,
+      warnThreshold,
+    });
+    sendJson(res, 200, {
+      ok: true,
+      agyPath: catalogRes.agyPath || detectAgyCli(agyHint) || '',
+      cached: Boolean(catalogRes.cached),
+      ...overview,
+    });
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/antigravity/model-quota') {
+    const agyHint = reqUrl.searchParams.get('agyPath') || '';
+    const configuredFallbacks = parseFallbacksParam(reqUrl.searchParams.get('fallbacks'));
+    const warnThreshold = Math.max(1, Number(reqUrl.searchParams.get('warnThreshold')) || 1);
+    if (agyModelsLastFetchedAt === 0) {
+      await refreshAgyModelsCatalog(agyHint, false);
+    }
+    const overview = agyQuotaTracker.getOverview({
+      configuredFallbacks,
+      warnThreshold,
+    });
+    sendJson(res, 200, {
+      ok: true,
+      agyPath: detectAgyCli(agyHint) || '',
+      ...overview,
+    });
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/antigravity/model-quota/reset') {
+    let body = {};
+    try {
+      body = await readJsonBody(req);
+    } catch {
+      // empty body ok
+    }
+    const modelId = String(body?.modelId || '').trim();
+    const configuredFallbacks = parseFallbacksParam(body?.fallbacks);
+    const warnThreshold = Math.max(1, Number(body?.warnThreshold) || 1);
+    agyQuotaTracker.resetQuota(modelId || undefined);
+    const overview = agyQuotaTracker.getOverview({
+      configuredFallbacks,
+      warnThreshold,
+    });
+    sendJson(res, 200, {
+      ok: true,
+      message: modelId
+        ? `Đã đặt lại hạn mức cho model ${modelId}.`
+        : 'Đã đặt lại toàn bộ hạn mức model Antigravity.',
+      ...overview,
+    });
+    return;
+  }
+
   if (req.method === 'POST' && pathname === '/api/antigravity/run-code') {
     await handleAgyRunCode(req, res);
     return;
@@ -1603,10 +2357,492 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  const DEFAULT_RELEASES_DIR = path.resolve(process.cwd(), 'releases');
+  async function handleAntigravityPackageRelease(req, res) {
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Bad request' });
+      return;
+    }
+
+    const rawDir = String(body?.projectDir || '').trim();
+    if (!rawDir) {
+      sendJson(res, 400, { ok: false, error: 'Thiếu đường dẫn projectDir để đóng gói.' });
+      return;
+    }
+
+    const targetDir = path.resolve(rawDir);
+    if (!fileExists(targetDir) || !fs.statSync(targetDir).isDirectory()) {
+      sendJson(res, 400, { ok: false, error: `Không tìm thấy thư mục dự án: ${targetDir}` });
+      return;
+    }
+
+    try {
+      const result = await packageProjectRelease({
+        projectDir: targetDir,
+        outputDir: String(body?.outputDir || DEFAULT_RELEASES_DIR).trim(),
+        title: String(body?.title || path.basename(targetDir)).trim(),
+        targetPlatform: String(body?.targetPlatform || 'both').trim(),
+        deliveryMode: String(body?.deliveryMode || 'disk').trim(),
+        execFileAsync,
+      });
+      console.log(`[release] Packaged ${result.artifacts.length} artifacts -> ${result.outputDir}`);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendJson(res, 500, {
+        ok: false,
+        deliveryMode: String(body?.deliveryMode || 'disk'),
+        targetPlatform: String(body?.targetPlatform || 'both'),
+        outputDir: '',
+        packagedAt: Date.now(),
+        summary: 'Đóng gói phát hành thất bại.',
+        artifacts: [],
+        error: err instanceof Error ? err.message : 'Lỗi đóng gói dự án.',
+      });
+    }
+  }
+
+  if (req.method === 'POST' && pathname === '/api/antigravity/package-release') {
+    await handleAntigravityPackageRelease(req, res);
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/antigravity/skills') {
+    try {
+      const { skills, rootsScanned } = scanInstalledSkills();
+      sendJson(res, 200, {
+        ok: true,
+        count: skills.length,
+        rootsScanned,
+        skills,
+      });
+    } catch (err) {
+      sendJson(res, 500, {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Lỗi quét thư mục skills.',
+      });
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/antigravity/test-env') {
+    try {
+      const environment = await detectTestEnvironment(execFileAsync, {
+        apkStartPath: reqUrl.searchParams.get('apkStartPath') || '',
+        apkStartDevice: reqUrl.searchParams.get('apkStartDevice') || '',
+      });
+      sendJson(res, 200, { ok: true, environment });
+    } catch (err) {
+      sendJson(res, 500, {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Lỗi kiểm tra môi trường test.',
+      });
+    }
+    return;
+  }
+
+function isSafeDeletableProjectDir(targetDir, allowedRoots) {
+  if (!targetDir) return false;
+  const resolved = path.resolve(targetDir);
+  if (!resolved) return false;
+  const parsed = path.parse(resolved);
+  if (resolved === parsed.root || resolved === path.resolve(process.cwd())) {
+    return false;
+  }
+  return allowedRoots.some((root) => {
+    if (!root) return false;
+    const resolvedRoot = path.resolve(root);
+    if (resolvedRoot === path.parse(resolvedRoot).root || resolvedRoot === path.resolve(process.cwd())) {
+      return false;
+    }
+    const rel = path.relative(resolvedRoot, resolved);
+    return Boolean(rel) && rel !== '.' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  });
+}
+
+  if (req.method === 'POST' && pathname === '/api/antigravity/delete-project') {
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Bad request' });
+      return;
+    }
+
+    const rawProjectDir = String(body?.projectDir || '').trim();
+    const rawReleaseDir = String(body?.releaseDir || '').trim();
+    const rawReportDir = String(body?.reportDir || '').trim();
+    const allowedRoots = [
+      DEFAULT_EXPORT_DIR,
+      DEFAULT_RELEASES_DIR,
+      DEFAULT_TEST_REPORTS_DIR,
+      ...(String(body?.exportBaseDir || '').trim() ? [String(body.exportBaseDir).trim()] : []),
+      ...(String(body?.releaseOutputDir || '').trim() ? [String(body.releaseOutputDir).trim()] : []),
+    ];
+
+    // Cancel any running agy jobs targeting this project directory first
+    if (rawProjectDir) {
+      const targetResolved = path.resolve(rawProjectDir).toLowerCase();
+      for (const job of antigravityJobs.values()) {
+        if (
+          job.status === 'running' &&
+          job.projectDir &&
+          path.resolve(job.projectDir).toLowerCase() === targetResolved
+        ) {
+          job.status = 'cancelled';
+          job.completedAt = Date.now();
+          if (job.killWatchdog) {
+            clearTimeout(job.killWatchdog);
+            job.killWatchdog = null;
+          }
+          killChildTree(job.proc);
+        }
+      }
+    }
+
+    const removedPaths = [];
+    const skippedPaths = [];
+    for (const candidate of [rawProjectDir, rawReleaseDir, rawReportDir]) {
+      if (!candidate) continue;
+      const resolved = path.resolve(candidate);
+      if (!fileExists(resolved)) continue;
+      if (!isSafeDeletableProjectDir(resolved, allowedRoots)) {
+        skippedPaths.push(resolved);
+        continue;
+      }
+      try {
+        fs.rmSync(resolved, { recursive: true, force: true });
+        removedPaths.push(resolved);
+      } catch (err) {
+        skippedPaths.push(`${resolved} (${err instanceof Error ? err.message : 'rm failed'})`);
+      }
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      removedPaths,
+      skippedPaths,
+      message:
+        removedPaths.length > 0
+          ? `Đã xóa ${removedPaths.length} thư mục dự án trên ổ đĩa.`
+          : skippedPaths.length > 0
+            ? 'Không thể xóa thư mục ngoài phạm vi cho phép hoặc đang khóa tệp.'
+            : 'Không có thư mục dự án nào trên đĩa cần xóa.',
+    });
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/antigravity/apkstart/action') {
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Bad request' });
+      return;
+    }
+    try {
+      const result = await manageApkStart({
+        action: String(body?.action || 'status').trim(),
+        apkStartPath: String(body?.apkStartPath || '').trim(),
+        device: String(body?.device || '').trim(),
+        apkPath: String(body?.apkPath || '').trim(),
+        packageName: String(body?.packageName || '').trim(),
+        projectDir: String(body?.projectDir || '').trim(),
+        releaseDir: String(body?.releaseDir || '').trim(),
+        title: String(body?.title || '').trim(),
+        execFileAsync,
+      });
+      sendJson(res, result.ok ? 200 : 400, result);
+    } catch (err) {
+      sendJson(res, 500, {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Lỗi thao tác ApkStart.',
+      });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/antigravity/emulator/action') {
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Bad request' });
+      return;
+    }
+    try {
+      const result = await manageAndroidEmulator({
+        action: String(body?.action || 'list').trim(),
+        profile: String(body?.profile || 'medium_phone').trim(),
+        device: String(body?.device || '').trim(),
+        serial: String(body?.serial || '').trim(),
+        headless: body?.headless !== false,
+        execFileAsync,
+      });
+      sendJson(res, result.ok ? 200 : 400, result);
+    } catch (err) {
+      sendJson(res, 500, {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Lỗi thao tác máy ảo Android.',
+      });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/antigravity/run-device-tests') {
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Bad request' });
+      return;
+    }
+    const rawDir = String(body?.projectDir || '').trim();
+    if (!rawDir) {
+      sendJson(res, 400, { ok: false, error: 'Thiếu projectDir để chạy kiểm thử đa môi trường.' });
+      return;
+    }
+    const targetDir = path.resolve(rawDir);
+    if (!fileExists(targetDir) || !fs.statSync(targetDir).isDirectory()) {
+      sendJson(res, 400, { ok: false, error: `Thư mục dự án không tồn tại: ${targetDir}` });
+      return;
+    }
+
+    const startedAt = Date.now();
+    const jobId = `rt-${startedAt}-${Math.random().toString(36).slice(2, 7)}`;
+    const controller = new AbortController();
+    const modes = Array.isArray(body?.modes) && body.modes.length > 0
+      ? body.modes
+      : ['local', 'apk', 'emulator'];
+    const job = {
+      id: jobId,
+      status: 'running',
+      startedAt,
+      completedAt: null,
+      liveStage: 'Đang chuẩn bị môi trường kiểm thử...',
+      modes,
+      suites: [],
+      report: null,
+      error: '',
+      controller,
+    };
+    runtimeTestJobs.set(jobId, job);
+
+    if (runtimeTestJobs.size > 20) {
+      for (const [oldId, oldJob] of runtimeTestJobs.entries()) {
+        if (oldJob.status !== 'running' && runtimeTestJobs.size > 20) {
+          runtimeTestJobs.delete(oldId);
+        }
+      }
+    }
+
+    void runProjectRuntimeTests({
+      projectDir: targetDir,
+      releaseDir: body?.releaseDir ? String(body.releaseDir).trim() : undefined,
+      title: String(body?.title || path.basename(targetDir)).trim(),
+      modes,
+      headless: body?.headless !== false,
+      autoCreateAvd: body?.autoCreateAvd !== false,
+      keepEmulator: Boolean(body?.keepEmulator),
+      skipBuild: Boolean(body?.skipBuild),
+      apkStartPath: String(body?.apkStartPath || '').trim(),
+      apkStartDevice: String(body?.apkStartDevice || '').trim(),
+      preferApkStart: body?.preferApkStart !== false,
+      execFileAsync,
+      signal: controller.signal,
+      onProgress: (prog) => {
+        if (prog?.liveStage) job.liveStage = prog.liveStage;
+        if (Array.isArray(prog?.suites)) job.suites = prog.suites;
+      },
+    })
+      .then((report) => {
+        job.report = report;
+        job.suites = report.suites;
+        job.completedAt = Date.now();
+        job.liveStage = report.summary;
+        if (job.status !== 'cancelled') {
+          job.status = 'completed';
+        }
+      })
+      .catch((err) => {
+        job.completedAt = Date.now();
+        job.error = err instanceof Error ? err.message : String(err);
+        if (job.status !== 'cancelled') {
+          job.status = 'failed';
+        }
+      });
+
+    sendJson(res, 202, {
+      ok: true,
+      jobId,
+      status: 'running',
+    });
+    return;
+  }
+
+  if (req.method === 'GET' && pathname.startsWith('/api/antigravity/test-job/')) {
+    const jobId = decodeURIComponent(pathname.slice('/api/antigravity/test-job/'.length));
+    const job = runtimeTestJobs.get(jobId);
+    if (!job) {
+      sendJson(res, 404, { ok: false, error: `Không tìm thấy test job: ${jobId}` });
+      return;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      jobId: job.id,
+      status: job.status,
+      startedAt: job.startedAt,
+      completedAt: job.completedAt,
+      elapsedMs: Math.max(0, (job.completedAt || Date.now()) - job.startedAt),
+      liveStage: job.liveStage,
+      suites: job.suites,
+      report: job.report,
+      error: job.error,
+    });
+    return;
+  }
+
+  if (req.method === 'POST' && pathname.startsWith('/api/antigravity/test-job/') && pathname.endsWith('/cancel')) {
+    const jobId = decodeURIComponent(
+      pathname.slice('/api/antigravity/test-job/'.length, -'/cancel'.length),
+    );
+    const job = runtimeTestJobs.get(jobId);
+    if (!job) {
+      sendJson(res, 404, { ok: false, error: `Không tìm thấy test job: ${jobId}` });
+      return;
+    }
+    if (job.status === 'running') {
+      job.status = 'cancelled';
+      job.completedAt = Date.now();
+      job.controller.abort();
+    }
+    sendJson(res, 200, {
+      ok: true,
+      jobId: job.id,
+      status: job.status,
+      message: 'Đã dừng tiến trình kiểm thử đa môi trường.',
+    });
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/antigravity/test-artifact') {
+    const rawArtifactPath = reqUrl.searchParams.get('path') || '';
+    if (!rawArtifactPath.trim()) {
+      sendJson(res, 400, { ok: false, error: 'Thiếu tham số path.' });
+      return;
+    }
+    const resolved = path.isAbsolute(rawArtifactPath)
+      ? path.resolve(rawArtifactPath)
+      : path.resolve(DEFAULT_TEST_REPORTS_DIR, rawArtifactPath);
+    const baseLower =
+      process.platform === 'win32'
+        ? DEFAULT_TEST_REPORTS_DIR.toLowerCase()
+        : DEFAULT_TEST_REPORTS_DIR;
+    const targetLower =
+      process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+    const prefix = baseLower.endsWith(path.sep) ? baseLower : `${baseLower}${path.sep}`;
+    if (!targetLower.startsWith(prefix) || !fileExists(resolved) || !fs.statSync(resolved).isFile()) {
+      sendJson(res, 404, { ok: false, error: 'Không tìm thấy tệp artifact kiểm thử.' });
+      return;
+    }
+    const ext = path.extname(resolved).toLowerCase();
+    const mime =
+      ext === '.png'
+        ? 'image/png'
+        : ext === '.json'
+          ? 'application/json; charset=utf-8'
+          : ext === '.md'
+            ? 'text/markdown; charset=utf-8'
+            : 'application/octet-stream';
+    const data = fs.readFileSync(resolved);
+    setCorsHeaders(res);
+    res.writeHead(200, {
+      'Content-Type': mime,
+      'Content-Length': String(data.length),
+      'Cache-Control': 'no-store',
+    });
+    res.end(data);
+    return;
+  }
+
+  // ---------------------------------------------------------------------------
+  // LIVE 3D LOCAL SESSION API: /api/agents, /hook/agent-event, /api/simulate, SSE
+  // ---------------------------------------------------------------------------
+  if (req.method === 'GET' && pathname === '/api/agents') {
+    sendJson(res, 200, liveAgentHub.getSnapshot());
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/hook/agent-event') {
+    try {
+      const body = await readJsonBody(req);
+      const result = liveAgentHub.applyAgentEvent({
+        agentId: body.agentId,
+        status: body.status,
+        task: body.task,
+        source: body.source || 'cli-hook',
+      });
+      if (!result.ok) {
+        sendJson(res, 400, result);
+        return;
+      }
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendJson(res, 400, {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && pathname === '/api/simulate') {
+    try {
+      const body = await readJsonBody(req);
+      const result = liveAgentHub.setSimulating(
+        typeof body.enabled === 'boolean' ? body.enabled : undefined,
+      );
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendJson(res, 400, {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/live-session/stream') {
+    setCorsHeaders(res);
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+    });
+    res.write(`event: snapshot\ndata: ${JSON.stringify(liveAgentHub.getSnapshot())}\n\n`);
+    liveAgentHub.addSseClient(res);
+    const keepAliveTimer = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(keepAliveTimer);
+        liveAgentHub.removeSseClient(res);
+      }
+    }, 15000);
+    req.on('close', () => {
+      clearInterval(keepAliveTimer);
+      liveAgentHub.removeSseClient(res);
+    });
+    return;
+  }
+
   sendJson(res, 404, { ok: false, error: `Endpoint không tồn tại: ${req.method} ${pathname}` });
 });
 
 function cleanup() {
+  liveAgentHub.dispose();
   for (const job of antigravityJobs.values()) {
     if (job.proc) {
       killChildTree(job.proc);

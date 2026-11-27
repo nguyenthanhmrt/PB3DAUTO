@@ -6,6 +6,8 @@ dist/
 
 # Local generated project exports
 exports/
+releases/
+test-reports/
 
 # Environment secrets
 .env

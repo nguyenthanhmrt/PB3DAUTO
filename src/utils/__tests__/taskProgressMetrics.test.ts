@@ -116,7 +116,7 @@ describe('taskProgressMetrics', () => {
     const mMid = computeTaskProgressMetrics(task, cfg, 1700000007200);
 
     expect(mEarly.completedSteps).toBe(2);
-    expect(mEarly.progressPct).toBeGreaterThanOrEqual(25);
+    expect(mEarly.progressPct).toBeGreaterThanOrEqual(20);
     expect(mEarly.progressPct).toBeLessThan(99);
     expect(mMid.progressPct).toBeGreaterThan(mEarly.progressPct);
     expect(mMid.etaMs).not.toBeNull();
@@ -243,5 +243,66 @@ describe('taskProgressMetrics', () => {
     );
     expect(cancelledMetrics.etaMs).toBeNull();
     expect(cancelledMetrics.elapsedMs).toBe(4000);
+  });
+
+  it('computes stage labels and null ETA when paused at QA Errors (B7) or Tổng Duyệt (B8)', () => {
+    const cfg = createDefaultProviderConfig();
+    const qaPaused = computeTaskProgressMetrics(
+      makeBaseTask({
+        status: 'awaiting_qa_decision',
+        startedAt: 1700000000000,
+        currentStepIndex: 6,
+        currentAgentId: 'QaAgent',
+        qaVerification: {
+          passed: false,
+          score: 64,
+          summary: 'Lỗi',
+          checkedAt: 1700000010000,
+          checks: [],
+          issues: ['e1', 'e2'],
+          errorDetails: [
+            {
+              id: '1',
+              code: 'QA-1',
+              category: 'test',
+              severity: 'error',
+              title: 't1',
+              message: 'm1',
+              suggestedFix: 'f1',
+            },
+            {
+              id: '2',
+              code: 'QA-2',
+              category: 'typecheck',
+              severity: 'warning',
+              title: 't2',
+              message: 'm2',
+              suggestedFix: 'f2',
+            },
+          ],
+          workspaceFileCount: 2,
+          codeFileCount: 1,
+        },
+      }),
+      cfg,
+      1700000012000,
+    );
+    expect(qaPaused.etaMs).toBeNull();
+    expect(qaPaused.stageLabel).toContain('B7/9');
+    expect(qaPaused.stageLabel).toContain('2 lỗi');
+
+    const reviewPaused = computeTaskProgressMetrics(
+      makeBaseTask({
+        status: 'awaiting_approval',
+        startedAt: 1700000000000,
+        currentStepIndex: 7,
+        currentAgentId: 'ReviewAgent',
+      }),
+      cfg,
+      1700000015000,
+    );
+    expect(reviewPaused.etaMs).toBeNull();
+    expect(reviewPaused.stageLabel).toContain('B8/9');
+    expect(reviewPaused.stageLabel).toContain('Tổng Duyệt');
   });
 });

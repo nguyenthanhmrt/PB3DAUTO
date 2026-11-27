@@ -25,20 +25,22 @@ interface AgentStation3DProps {
 
 const STATE_LABEL_VI: Record<AgentState, string> = {
   idle: 'Sẵn sàng',
-  thinking: 'Đang phân tích',
-  working: 'Đang xử lý',
+  thinking: 'Đang suy nghĩ',
+  working: 'Đang làm việc',
   handoff: 'Đang bàn giao',
   done: 'Hoàn tất',
   speaking: 'Đang báo cáo',
+  error: 'Sự cố / Lỗi',
 };
 
 const STATE_DOT_COLOR: Record<AgentState, string> = {
   idle: '#64748B',
   thinking: '#FBBF24',
-  working: '#38BDF8',
+  working: '#10B981',
   handoff: '#A855F7',
-  done: '#10B981',
+  done: '#38BDF8',
   speaking: '#22D3EE',
+  error: '#EF4444',
 };
 
 function MonitorUnit({
@@ -48,7 +50,7 @@ function MonitorUnit({
   height = 0.38,
   accentColor,
   screenTex,
-  isActive,
+  agentState = 'idle',
 }: {
   position: [number, number, number];
   rotationY?: number;
@@ -56,8 +58,41 @@ function MonitorUnit({
   height?: number;
   accentColor: string;
   screenTex: THREE.CanvasTexture;
-  isActive: boolean;
+  agentState?: AgentState;
 }) {
+  const glowMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const backLedMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const glowColor =
+    agentState === 'error'
+      ? '#EF4444'
+      : agentState === 'thinking'
+        ? '#FBBF24'
+        : agentState === 'working' || agentState === 'speaking'
+          ? accentColor
+          : '#334155';
+
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
+    if (glowMatRef.current) {
+      glowMatRef.current.opacity =
+        agentState === 'working' || agentState === 'speaking'
+          ? 0.24 + Math.sin(t * 4) * 0.08
+          : agentState === 'thinking'
+            ? 0.16 + Math.abs(Math.sin(t * 3.5)) * 0.22
+            : agentState === 'error'
+              ? 0.28 + Math.abs(Math.sin(t * 8)) * 0.32
+              : 0.03;
+    }
+    if (backLedMatRef.current) {
+      backLedMatRef.current.opacity =
+        agentState === 'idle'
+          ? 0.32
+          : agentState === 'thinking' || agentState === 'error'
+            ? 0.55 + Math.abs(Math.sin(t * 5)) * 0.4
+            : 0.95;
+    }
+  });
+
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
       {/* Chân đế màn hình */}
@@ -82,13 +117,25 @@ function MonitorUnit({
         <meshBasicMaterial map={screenTex} />
       </mesh>
 
-      {/* Dải đèn LED mặt sau màn hình (+Z) để nổi bật từ cửa phòng */}
-      <mesh position={[0, 0.25, 0.019]}>
-        <boxGeometry args={[width * 0.52, 0.028, 0.006]} />
+      {/* Lớp phủ phát sáng trạng thái trên mặt màn hình */}
+      <mesh position={[0, 0.25, -0.021]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[width - 0.035, height - 0.035]} />
         <meshBasicMaterial
-          color={accentColor}
+          ref={glowMatRef}
+          color={glowColor}
           transparent
-          opacity={isActive ? 0.95 : 0.45}
+          opacity={0.08}
+        />
+      </mesh>
+
+      {/* Dải đèn LED mặt sau màn hình (+Z) để nổi bật từ góc nhìn Isometric */}
+      <mesh position={[0, 0.25, 0.019]}>
+        <boxGeometry args={[width * 0.58, 0.032, 0.006]} />
+        <meshBasicMaterial
+          ref={backLedMatRef}
+          color={glowColor === '#334155' ? accentColor : glowColor}
+          transparent
+          opacity={0.45}
         />
       </mesh>
     </group>
@@ -98,14 +145,15 @@ function MonitorUnit({
 function ComputerWorkstation3D({
   agentId,
   accentColor,
-  isWorking,
+  agentState,
   isLight,
 }: {
   agentId: AgentId;
   accentColor: string;
-  isWorking: boolean;
+  agentState: AgentState;
   isLight: boolean;
 }) {
+  const isWorking = agentState === 'working' || agentState === 'thinking';
   const floatRef = useRef<THREE.Group>(null);
   const scannerRef = useRef<THREE.Mesh>(null);
   const orbitRef = useRef<THREE.Group>(null);
@@ -234,6 +282,32 @@ function ComputerWorkstation3D({
         </mesh>
       </group>
 
+      {/* Đèn bàn kiến trúc bên góc trái mặt bàn */}
+      <group position={[-0.92, 0.77, 0.26]}>
+        <mesh position={[0, 0.015, 0]} castShadow>
+          <cylinderGeometry args={[0.075, 0.085, 0.03, 14]} />
+          <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.3} />
+        </mesh>
+        <mesh position={[0, 0.2, -0.02]} rotation={[0.25, 0, 0]}>
+          <cylinderGeometry args={[0.012, 0.014, 0.36, 8]} />
+          <meshStandardMaterial color="#475569" metalness={0.65} roughness={0.25} />
+        </mesh>
+        <mesh position={[0, 0.36, -0.07]} rotation={[0.45, 0, 0]}>
+          <coneGeometry args={[0.065, 0.09, 14]} />
+          <meshStandardMaterial
+            color="#1E293B"
+            emissive={
+              agentState === 'error'
+                ? '#EF4444'
+                : agentState === 'thinking'
+                  ? '#FBBF24'
+                  : accentColor
+            }
+            emissiveIntensity={agentState === 'idle' ? 0.15 : 0.85}
+          />
+        </mesh>
+      </group>
+
       {/* Hệ thống màn hình máy tính + đạo cụ chuyên biệt từng Agent */}
       {agentId === 'IdeaAgent' && (
         <group>
@@ -243,7 +317,7 @@ function ComputerWorkstation3D({
             height={0.38}
             accentColor={accentColor}
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
           <group ref={floatRef}>
             <mesh position={[-0.06, 1.44, 0.18]} rotation={[-0.12, 0, 0]}>
@@ -263,7 +337,7 @@ function ComputerWorkstation3D({
             height={0.36}
             accentColor={accentColor}
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
           <MonitorUnit
             position={[0.32, 0.77, 0.16]}
@@ -272,7 +346,7 @@ function ComputerWorkstation3D({
             height={0.36}
             accentColor={accentColor}
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
           <group ref={floatRef}>
             {[-0.38, -0.02, 0.34].map((cx, idx) => (
@@ -301,7 +375,7 @@ function ComputerWorkstation3D({
             height={0.38}
             accentColor={accentColor}
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
           <MonitorUnit
             position={[-0.68, 0.77, 0.06]}
@@ -310,7 +384,7 @@ function ComputerWorkstation3D({
             height={0.36}
             accentColor={accentColor}
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
           <MonitorUnit
             position={[0.56, 0.77, 0.06]}
@@ -319,7 +393,7 @@ function ComputerWorkstation3D({
             height={0.36}
             accentColor={accentColor}
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
         </group>
       )}
@@ -332,7 +406,7 @@ function ComputerWorkstation3D({
             height={0.39}
             accentColor={accentColor}
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
           {/* Giá đỡ điện thoại Android + máy tính bảng Windows */}
           <mesh position={[-0.72, 0.94, 0.04]} rotation={[-0.2, -0.3, 0]} castShadow>
@@ -363,7 +437,7 @@ function ComputerWorkstation3D({
             height={0.36}
             accentColor={accentColor}
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
           <MonitorUnit
             position={[0.32, 0.77, 0.16]}
@@ -372,7 +446,7 @@ function ComputerWorkstation3D({
             height={0.36}
             accentColor={accentColor}
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
           <group ref={floatRef}>
             <mesh position={[-0.03, 1.42, 0.16]} rotation={[0.4, 0.6, 0]}>
@@ -397,7 +471,7 @@ function ComputerWorkstation3D({
             height={0.36}
             accentColor={accentColor}
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
           <MonitorUnit
             position={[0.32, 0.77, 0.16]}
@@ -406,7 +480,7 @@ function ComputerWorkstation3D({
             height={0.36}
             accentColor={accentColor}
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
           <mesh ref={scannerRef} position={[-0.03, 1.24, 0.16]} rotation={[Math.PI / 2, 0, 0]}>
             <torusGeometry args={[0.46, 0.018, 10, 32]} />
@@ -424,7 +498,7 @@ function ComputerWorkstation3D({
             height={0.37}
             accentColor={accentColor}
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
           <MonitorUnit
             position={[0.34, 0.77, 0.16]}
@@ -433,7 +507,7 @@ function ComputerWorkstation3D({
             height={0.37}
             accentColor={accentColor}
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
           <group ref={orbitRef} position={[-0.02, 1.48, 0.16]}>
             <mesh>
@@ -452,6 +526,45 @@ function ComputerWorkstation3D({
         </group>
       )}
 
+      {agentId === 'ReviewAgent' && (
+        <group>
+          <MonitorUnit
+            position={[-0.36, 0.77, 0.16]}
+            rotationY={-0.2}
+            width={0.64}
+            height={0.37}
+            accentColor={accentColor}
+            screenTex={screenTex}
+            agentState={agentState}
+          />
+          <MonitorUnit
+            position={[0.32, 0.77, 0.16]}
+            rotationY={0.2}
+            width={0.64}
+            height={0.37}
+            accentColor="#10B981"
+            screenTex={screenTex}
+            agentState={agentState}
+          />
+          <group ref={orbitRef} position={[-0.02, 1.48, 0.16]}>
+            <mesh rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.18, 0.18, 0.04, 6]} />
+              <meshStandardMaterial
+                color="#F59E0B"
+                emissive="#F59E0B"
+                emissiveIntensity={0.75}
+                metalness={0.5}
+                roughness={0.2}
+              />
+            </mesh>
+            <mesh rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.3, 0.014, 8, 28]} />
+              <meshBasicMaterial color="#10B981" transparent opacity={0.8} />
+            </mesh>
+          </group>
+        </group>
+      )}
+
       {agentId === 'AntigravityAgent' && (
         <group>
           <MonitorUnit
@@ -460,7 +573,7 @@ function ComputerWorkstation3D({
             height={0.4}
             accentColor={accentColor}
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
           <MonitorUnit
             position={[0.56, 0.77, 0.12]}
@@ -469,7 +582,7 @@ function ComputerWorkstation3D({
             height={0.44}
             accentColor="#22D3EE"
             screenTex={screenTex}
-            isActive={isWorking}
+            agentState={agentState}
           />
           <group ref={orbitRef} position={[-0.06, 1.5, 0.16]}>
             <mesh>
@@ -623,30 +736,42 @@ export const AgentStation3D: React.FC<AgentStation3DProps> = React.memo(
         rightArmRef.current
       ) {
         const st = status.state;
-        if (st === 'thinking') {
+        if (st === 'error') {
+          torsoGroupRef.current.position.x = Math.sin(t * 44) * 0.032;
+          torsoGroupRef.current.position.y = Math.abs(Math.sin(t * 14)) * 0.02;
+          headRef.current.rotation.y = Math.sin(t * 18) * 0.18;
+          headRef.current.rotation.z = Math.sin(t * 36) * 0.14;
+          leftArmRef.current.rotation.x = -1.6 + Math.sin(t * 20) * 0.22;
+          rightArmRef.current.rotation.x = -1.6 - Math.sin(t * 20) * 0.22;
+        } else if (st === 'thinking') {
+          torsoGroupRef.current.position.x = 0;
           torsoGroupRef.current.position.y = Math.sin(t * 2.4) * 0.015;
           headRef.current.rotation.y = Math.sin(t * 1.9) * 0.25;
           headRef.current.rotation.z = Math.sin(t * 1.4) * 0.09;
           leftArmRef.current.rotation.x = -0.75;
           rightArmRef.current.rotation.x = -1.1 + Math.sin(t * 3.5) * 0.1;
         } else if (st === 'working') {
+          torsoGroupRef.current.position.x = 0;
           torsoGroupRef.current.position.y = Math.sin(t * 4) * 0.015;
           headRef.current.rotation.y = Math.sin(t * 2.8) * 0.12;
           headRef.current.rotation.z = 0;
           leftArmRef.current.rotation.x = -1.05 + Math.sin(t * 15) * 0.16;
           rightArmRef.current.rotation.x = -1.05 + Math.cos(t * 15) * 0.16;
         } else if (st === 'handoff') {
+          torsoGroupRef.current.position.x = 0;
           torsoGroupRef.current.position.y = 0.03;
           headRef.current.rotation.y = 0;
           headRef.current.rotation.z = 0;
           leftArmRef.current.rotation.x = -1.45;
           rightArmRef.current.rotation.x = -1.45;
         } else if (st === 'done') {
+          torsoGroupRef.current.position.x = 0;
           torsoGroupRef.current.position.y = Math.abs(Math.sin(t * 4)) * 0.04;
           headRef.current.rotation.y = Math.sin(t * 2) * 0.15;
           leftArmRef.current.rotation.x = -2.35;
           rightArmRef.current.rotation.x = -2.35;
         } else {
+          torsoGroupRef.current.position.x = 0;
           torsoGroupRef.current.position.y = Math.sin(t * 1.6 + config.stepNumber) * 0.012;
           headRef.current.rotation.y = Math.sin(t * 0.7 + config.stepNumber) * 0.15;
           headRef.current.rotation.z = 0;
@@ -778,7 +903,7 @@ export const AgentStation3D: React.FC<AgentStation3DProps> = React.memo(
         <ComputerWorkstation3D
           agentId={config.id}
           accentColor={config.color}
-          isWorking={status.state === 'working' || status.state === 'thinking'}
+          agentState={status.state}
           isLight={isLight}
         />
 
@@ -843,8 +968,16 @@ export const AgentStation3D: React.FC<AgentStation3DProps> = React.memo(
                 <boxGeometry args={[0.24, 0.075, 0.06]} />
                 <meshStandardMaterial
                   color="#0F172A"
-                  emissive={config.color}
-                  emissiveIntensity={status.isSpeaking ? 1.1 : 0.55}
+                  emissive={
+                    status.state === 'error'
+                      ? '#EF4444'
+                      : status.state === 'thinking'
+                        ? '#FBBF24'
+                        : config.color
+                  }
+                  emissiveIntensity={
+                    status.isSpeaking || status.state === 'error' ? 1.15 : 0.6
+                  }
                 />
               </mesh>
               {/* Vòng chụp tai nghe (Headset) */}
@@ -912,6 +1045,16 @@ export const AgentStation3D: React.FC<AgentStation3DProps> = React.memo(
             style={{ pointerEvents: 'none', userSelect: 'none' }}
           >
             <div className="flex flex-col items-center gap-1 whitespace-nowrap">
+              {status.state === 'thinking' && (
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-black tracking-widest bg-amber-400 text-slate-950 shadow-lg border border-amber-200 animate-bounce">
+                  •••
+                </span>
+              )}
+              {status.state === 'error' && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white shadow-lg border border-rose-300 animate-pulse">
+                  ⚠ Sự cố · Lỗi
+                </span>
+              )}
               {status.queueCount > 0 && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/90 text-slate-950 shadow-md border border-amber-200/60">
                   Chờ: {status.queueCount}

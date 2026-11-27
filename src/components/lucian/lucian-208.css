@@ -1,0 +1,193 @@
+/* Lucian UX/UI Prompt #208 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#208 */
+.u208-wrap {
+  position: relative;
+  z-index: 32;
+  width: 100%;
+  max-width: calc(100vw - 16px);
+  margin: 0 auto;
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+}
+
+.u208 {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+  pointer-events: none;
+}
+
+.u208-dk {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 18px;
+  background: var(--ux-glass);
+  border: 1px solid var(--ux-line-2);
+  box-shadow:
+    inset 0 1px 0 var(--ux-glass-line),
+    0 14px 34px -10px var(--ux-shadow-strong);
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  height: 48px;
+  max-width: calc(100vw - 16px);
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+
+.u208-dk::-webkit-scrollbar {
+  display: none;
+}
+
+.u208-sep {
+  width: 1px;
+  height: 26px;
+  align-self: center;
+  flex: none;
+  margin: 0 2px;
+  background: var(--ux-line-2);
+}
+
+.u208-a {
+  position: relative;
+  flex: none;
+  width: var(--s, 32px);
+  height: var(--s, 32px);
+  margin-bottom: var(--lift, 0px);
+  padding: 0;
+  border: 0;
+  border-radius: 26%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 4px 10px -3px rgba(0, 0, 0, 0.35);
+  transition: filter 0.18s;
+}
+
+.u208-a:hover {
+  filter: brightness(1.08);
+}
+
+.u208-a svg {
+  width: 54%;
+  height: 54%;
+  display: block;
+}
+
+.u208-a::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--ux-ink);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.u208-a.is-run::after {
+  opacity: 0.92;
+}
+
+.u208-a.is-min::after {
+  opacity: 0.85;
+  background: var(--ux-warn);
+}
+
+.u208-a.is-hop {
+  animation: u208-hop 0.75s cubic-bezier(0.3, 0.6, 0.4, 1);
+}
+
+@keyframes u208-hop {
+  30% {
+    transform: translateY(-14px);
+  }
+  55% {
+    transform: translateY(0);
+  }
+  72% {
+    transform: translateY(-4px);
+  }
+}
+
+.u208-a:focus-visible {
+  outline: 2px solid var(--ux-accent);
+  outline-offset: 2px;
+}
+
+.u208-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.u208-badge.is-warn {
+  background: var(--ux-warn);
+  color: #09111e;
+}
+
+.u208-tip {
+  position: absolute;
+  left: 50%;
+  bottom: 58px;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.u208-tip.is-on {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u208-a.is-hop {
+    animation: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .u208-dk {
+    height: 44px;
+    padding: 5px 8px;
+    gap: 4px;
+  }
+  .u208-a {
+    width: 30px !important;
+    height: 30px !important;
+    margin-bottom: 0 !important;
+  }
+}

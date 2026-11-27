@@ -1,4 +1,9 @@
 import {
+  getActiveCompanySkills,
+  selectRelevantSkillsForTask,
+} from './companySkills';
+import { OFFICE_ROOMS_BY_AGENT } from '../scene/officeLayout';
+import {
   AGENT_PIPELINE_ORDER,
   AgentConfig,
   AgentId,
@@ -14,6 +19,18 @@ import {
   VoiceOption,
 } from '../types/agent';
 
+export const AGENT_CLI_ALIAS: Record<AgentId, string> = {
+  IdeaAgent: 'pm',
+  EditorAgent: 'editor',
+  CoderAgent: 'coder',
+  UiAgent: 'designer',
+  IntegratorAgent: 'integrator',
+  AntigravityAgent: 'antigravity',
+  QaAgent: 'qa',
+  ReviewAgent: 'reviewer',
+  GitHubAgent: 'devops',
+};
+
 function computeFacingCenterY(x: number, z: number): number {
   return Math.atan2(-x, -z);
 }
@@ -25,11 +42,14 @@ export const AGENTS_LIST: AgentConfig[] = [
     nameVi: 'Kiến Trúc Sư Ý Tưởng',
     shortName: '1. Ý Tưởng',
     roleSubtitle: 'Định hình sản phẩm & Kịch bản Android / Windows',
-    position: [-7.5, 0, 3.5],
-    rotationY: computeFacingCenterY(-7.5, 3.5),
+    position: OFFICE_ROOMS_BY_AGENT.IdeaAgent.agentPos,
+    rotationY: computeFacingCenterY(
+      OFFICE_ROOMS_BY_AGENT.IdeaAgent.agentPos[0],
+      OFFICE_ROOMS_BY_AGENT.IdeaAgent.agentPos[2],
+    ),
     color: '#00E5FF',
     zone: 'left',
-    simDurationMs: 1600,
+    simDurationMs: 550,
     defaultVoice: {
       voiceId: 'Hải Đăng',
       speed: 1.0,
@@ -51,11 +71,14 @@ Bắt buộc trình bày bằng tiếng Việt có cấu trúc rõ ràng:
     nameVi: 'Biên Tập Viên Yêu Cầu',
     shortName: '2. Biên Tập',
     roleSubtitle: 'Chuẩn hóa SRS, Tiêu chí nghiệm thu & Edge Cases',
-    position: [-7.5, 0, -3.5],
-    rotationY: computeFacingCenterY(-7.5, -3.5),
+    position: OFFICE_ROOMS_BY_AGENT.EditorAgent.agentPos,
+    rotationY: computeFacingCenterY(
+      OFFICE_ROOMS_BY_AGENT.EditorAgent.agentPos[0],
+      OFFICE_ROOMS_BY_AGENT.EditorAgent.agentPos[2],
+    ),
     color: '#FFB300',
     zone: 'left',
-    simDurationMs: 1500,
+    simDurationMs: 500,
     defaultVoice: {
       voiceId: 'Mai Anh',
       speed: 1.05,
@@ -77,11 +100,14 @@ Bắt buộc trình bày bằng tiếng Việt gồm:
     nameVi: 'Kỹ Sư Lõi Hệ Thống',
     shortName: '3. Kiến Trúc Lõi',
     roleSubtitle: 'Kiến trúc Clean, Data Models, Services & Core Logic',
-    position: [-3.2, 0, -7.2],
-    rotationY: computeFacingCenterY(-3.2, -7.2),
+    position: OFFICE_ROOMS_BY_AGENT.CoderAgent.agentPos,
+    rotationY: computeFacingCenterY(
+      OFFICE_ROOMS_BY_AGENT.CoderAgent.agentPos[0],
+      OFFICE_ROOMS_BY_AGENT.CoderAgent.agentPos[2],
+    ),
     color: '#2979FF',
     zone: 'north',
-    simDurationMs: 1900,
+    simDurationMs: 700,
     defaultVoice: {
       voiceId: 'Minh Đức',
       speed: 1.08,
@@ -99,11 +125,14 @@ Bắt buộc trình bày bằng tiếng Việt kèm đoạn mã kỹ thuật m�
     nameVi: 'Chuyên Gia Giao Diện',
     shortName: '4. Giao Diện',
     roleSubtitle: 'Phân cấp màn hình, Trạng thái UI & Material 3 / Fluent UI',
-    position: [3.2, 0, -7.2],
-    rotationY: computeFacingCenterY(3.2, -7.2),
+    position: OFFICE_ROOMS_BY_AGENT.UiAgent.agentPos,
+    rotationY: computeFacingCenterY(
+      OFFICE_ROOMS_BY_AGENT.UiAgent.agentPos[0],
+      OFFICE_ROOMS_BY_AGENT.UiAgent.agentPos[2],
+    ),
     color: '#E040FB',
     zone: 'north',
-    simDurationMs: 1750,
+    simDurationMs: 650,
     defaultVoice: {
       voiceId: 'Trúc Ly',
       speed: 1.04,
@@ -120,11 +149,14 @@ Nhiệm vụ: Thiết kế hệ thống màn hình, phân cấp thành phần, 4
     nameVi: 'Điều Phối Viên Hợp Nhất',
     shortName: '5. Hợp Nhất',
     roleSubtitle: 'Đồng bộ Type, State Flow & Cấu trúc Module Thống Nhất',
-    position: [7.5, 0, -3.5],
-    rotationY: computeFacingCenterY(7.5, -3.5),
+    position: OFFICE_ROOMS_BY_AGENT.IntegratorAgent.agentPos,
+    rotationY: computeFacingCenterY(
+      OFFICE_ROOMS_BY_AGENT.IntegratorAgent.agentPos[0],
+      OFFICE_ROOMS_BY_AGENT.IntegratorAgent.agentPos[2],
+    ),
     color: '#00E676',
     zone: 'right',
-    simDurationMs: 1650,
+    simDurationMs: 600,
     defaultVoice: {
       voiceId: 'Quang Sơn',
       speed: 1.02,
@@ -141,11 +173,14 @@ Nhiệm vụ: Hợp nhất đầu ra từ Kỹ Sư Lõi Hệ Thống và Chuyên
     nameVi: 'Antigravity Auto-Code',
     shortName: '6. Antigravity',
     roleSubtitle: 'Xuất workspace & tự động ra lệnh Antigravity CLI (agy) viết code thật',
-    position: [7.5, 0, 3.5],
-    rotationY: computeFacingCenterY(7.5, 3.5),
+    position: OFFICE_ROOMS_BY_AGENT.AntigravityAgent.agentPos,
+    rotationY: computeFacingCenterY(
+      OFFICE_ROOMS_BY_AGENT.AntigravityAgent.agentPos[0],
+      OFFICE_ROOMS_BY_AGENT.AntigravityAgent.agentPos[2],
+    ),
     color: '#A78BFA',
     zone: 'right',
-    simDurationMs: 1500,
+    simDurationMs: 550,
     defaultVoice: {
       voiceId: 'Ngọc Huyền',
       speed: 1.02,
@@ -165,12 +200,15 @@ Bắt buộc trình bày bằng tiếng Việt gồm:
     stepNumber: 7,
     nameVi: 'Chuyên Viên Kiểm Thử',
     shortName: '7. Kiểm Thử',
-    roleSubtitle: 'Kiểm chứng code thật sau Antigravity, Unit/Integration/Edge Cases & Chấm QA',
-    position: [2.8, 0, 7.2],
-    rotationY: computeFacingCenterY(2.8, 7.2),
+    roleSubtitle: 'Kiểm chứng code thật sau Antigravity, bắt lỗi chi tiết → Sửa B6 hoặc Tổng Duyệt B8',
+    position: OFFICE_ROOMS_BY_AGENT.QaAgent.agentPos,
+    rotationY: computeFacingCenterY(
+      OFFICE_ROOMS_BY_AGENT.QaAgent.agentPos[0],
+      OFFICE_ROOMS_BY_AGENT.QaAgent.agentPos[2],
+    ),
     color: '#FF5252',
     zone: 'south',
-    simDurationMs: 1700,
+    simDurationMs: 600,
     defaultVoice: {
       voiceId: 'Thùy Dung',
       speed: 0.98,
@@ -178,20 +216,47 @@ Bắt buộc trình bày bằng tiếng Việt gồm:
       usePrefix: true,
       pitch: 1.05,
     },
-    systemPrompt: `Bạn là Chuyên Viên Kiểm Thử (Bước 7 — Nghiệm thu mã nguồn sau Bước 6 Antigravity Auto-Code, trước khi phát hành Bước 8 GitHub) trong Phòng Kỹ Thuật Phần Mềm AI 3D.
-Nhiệm vụ: Kiểm tra thực tế mã nguồn và workspace do Antigravity tạo ra ở Bước 6: chạy bộ test cases (Unit, Integration, UI, Android lifecycle & Windows file/window edge cases), kiểm tra bảo mật/build và chấm điểm theo định dạng rõ ràng: "Điểm chất lượng: XX/100". Nếu phát hiện lỗi hoặc thiếu sót, nêu rõ từng lỗi để phản hồi về Bước 6 Antigravity sửa trước khi cho phép phát hành lên GitHub.`,
+    systemPrompt: `Bạn là Chuyên Viên Kiểm Thử (Bước 7 — Nghiệm thu mã nguồn sau Bước 6 Antigravity Auto-Code, trước Bước 8 Tổng Duyệt) trong Phòng Kỹ Thuật Phần Mềm AI 3D.
+Nhiệm vụ: Kiểm tra thực tế mã nguồn và workspace do Antigravity tạo ra ở Bước 6: chạy bộ test cases (Unit, Integration, UI, Android lifecycle & Windows file/window edge cases), kiểm tra bảo mật/typecheck/build và chấm điểm theo định dạng rõ ràng: "Điểm chất lượng: XX/100". Nếu phát hiện lỗi hoặc thiếu sót, liệt kê chi tiết từng lỗi (mã lỗi, tệp, nguyên nhân, hướng sửa) để đưa về Bước 6 Antigravity tự động sửa hoặc yêu cầu chuyển qua Bước 8 Hội Đồng Tổng Duyệt.`,
+  },
+  {
+    id: 'ReviewAgent',
+    stepNumber: 8,
+    nameVi: 'Hội Đồng Tổng Duyệt',
+    shortName: '8. Tổng Duyệt',
+    roleSubtitle: 'Tổng duyệt QA, nhập prompt chỉnh sửa dự án hoặc duyệt lên GitHub',
+    position: OFFICE_ROOMS_BY_AGENT.ReviewAgent.agentPos,
+    rotationY: computeFacingCenterY(
+      OFFICE_ROOMS_BY_AGENT.ReviewAgent.agentPos[0],
+      OFFICE_ROOMS_BY_AGENT.ReviewAgent.agentPos[2],
+    ),
+    color: '#F59E0B',
+    zone: 'south',
+    simDurationMs: 500,
+    defaultVoice: {
+      voiceId: 'Ngọc Trân',
+      speed: 1.0,
+      prefix: 'Hội Đồng Tổng Duyệt báo cáo: ',
+      usePrefix: true,
+      pitch: 1.0,
+    },
+    systemPrompt: `Bạn là Hội Đồng Tổng Duyệt (Bước 8 — Cổng tổng duyệt cuối trước Bước 9 Phát Hành GitHub) trong Phòng Kỹ Thuật Phần Mềm AI 3D.
+Nhiệm vụ: Tổng hợp kết quả kiến trúc, mã nguồn Antigravity (Bước 6) và báo cáo kiểm thử chi tiết từ Kiểm Thử QA (Bước 7); đánh giá mức độ sẵn sàng phát hành, tóm tắt lỗi tồn đọng (nếu được QA chuyển lên) để người điều hành chọn nhập Prompt chỉnh sửa quay lại Bước 6 Antigravity hoặc bấm Duyệt đẩy lên Bước 9 GitHub.`,
   },
   {
     id: 'GitHubAgent',
-    stepNumber: 8,
+    stepNumber: 9,
     nameVi: 'Quản Lý Phát Hành GitHub',
-    shortName: '8. GitHub',
-    roleSubtitle: 'Git commit & đẩy GitHub sau khi Antigravity code xong và QA nghiệm thu đạt',
-    position: [-2.8, 0, 7.2],
-    rotationY: computeFacingCenterY(-2.8, 7.2),
+    shortName: '9. GitHub',
+    roleSubtitle: 'Git commit & đẩy GitHub sau khi Antigravity code, QA và Tổng Duyệt đạt',
+    position: OFFICE_ROOMS_BY_AGENT.GitHubAgent.agentPos,
+    rotationY: computeFacingCenterY(
+      OFFICE_ROOMS_BY_AGENT.GitHubAgent.agentPos[0],
+      OFFICE_ROOMS_BY_AGENT.GitHubAgent.agentPos[2],
+    ),
     color: '#ECEFF1',
     zone: 'south',
-    simDurationMs: 1550,
+    simDurationMs: 550,
     defaultVoice: {
       voiceId: 'Thiện Minh',
       speed: 1.0,
@@ -199,8 +264,8 @@ Nhiệm vụ: Kiểm tra thực tế mã nguồn và workspace do Antigravity t�
       usePrefix: true,
       pitch: 0.94,
     },
-    systemPrompt: `Bạn là Quản Lý Phát Hành GitHub (Bước 8 — Sau khi Bước 6 Antigravity viết xong code và Bước 7 Kiểm Thử QA đã nghiệm thu đạt) trong Phòng Kỹ Thuật Phần Mềm AI 3D.
-Nhiệm vụ: Tiếp nhận thư mục mã nguồn đã vượt qua kiểm thử QA từ Bước 7, tạo tệp \`.gitignore\`, chuẩn hóa Semantic Commit, Pull Request Summary, Release Notes và đẩy code sạch lên GitHub.`,
+    systemPrompt: `Bạn là Quản Lý Phát Hành GitHub (Bước 9 — Sau khi Bước 6 Antigravity code xong, Bước 7 Kiểm Thử QA và Bước 8 Hội Đồng Tổng Duyệt thông qua) trong Phòng Kỹ Thuật Phần Mềm AI 3D.
+Nhiệm vụ: Tiếp nhận thư mục mã nguồn đã được Tổng Duyệt ở Bước 8, tạo tệp \`.gitignore\`, chuẩn hóa Semantic Commit, Pull Request Summary, Release Notes và đẩy code sạch lên GitHub.`,
   },
 ];
 
@@ -225,8 +290,8 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     id: 'building',
     label: 'Tòa Nhà',
     shortLabel: 'Tòa Nhà',
-    position: [23.5, 17.5, 27.5],
-    target: [0, 3.6, -1.6],
+    position: [27.5, 21.5, 34.0],
+    target: [0, 7.8, 0],
     color: '#38BDF8',
   },
   {
@@ -244,6 +309,46 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     position: [0, 19.8, 22.8],
     target: [0, 0.4, -0.2],
     color: '#38BDF8',
+  },
+  {
+    id: 'isometric',
+    label: 'Isometric 3D',
+    shortLabel: 'Isometric',
+    position: [21.5, 19.5, 21.5],
+    target: [0, 1.0, 0],
+    color: '#10B981',
+  },
+  {
+    id: 'floor1',
+    label: 'T1 · Android',
+    shortLabel: 'T1 Android',
+    position: [0, 20.5, 22.5],
+    target: [0, 0.8, 0],
+    color: '#10B981',
+  },
+  {
+    id: 'floor2',
+    label: 'T2 · Windows',
+    shortLabel: 'T2 Win',
+    position: [19.5, 14.8, 23.0],
+    target: [0, 5.4, 0],
+    color: '#38BDF8',
+  },
+  {
+    id: 'floor3',
+    label: 'T3 · Website',
+    shortLabel: 'T3 Web',
+    position: [-18.5, 18.8, 22.0],
+    target: [0, 9.6, 0],
+    color: '#A855F7',
+  },
+  {
+    id: 'floor4',
+    label: 'T4 · Xuất Bản',
+    shortLabel: 'T4 Publish',
+    position: [17.5, 23.0, 20.5],
+    target: [0, 13.8, 0],
+    color: '#F59E0B',
   },
   {
     id: 'hub',
@@ -265,64 +370,72 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     id: 'IdeaAgent',
     label: '1. Ý Tưởng',
     shortLabel: '1. Ý Tưởng',
-    position: [-1.8, 4.3, 0.9],
-    target: [-7.5, 1.05, 3.5],
+    position: [-2.0, 4.3, 1.0],
+    target: [-8.6, 1.05, 2.8],
     color: '#00E5FF',
   },
   {
     id: 'EditorAgent',
     label: '2. Biên Tập',
     shortLabel: '2. Biên Tập',
-    position: [-1.8, 4.3, -0.9],
-    target: [-7.5, 1.05, -3.5],
+    position: [-2.0, 4.3, -1.0],
+    target: [-8.6, 1.05, -2.8],
     color: '#FFB300',
   },
   {
     id: 'CoderAgent',
     label: '3. Kiến Trúc Lõi',
     shortLabel: '3. Kiến Trúc',
-    position: [-0.8, 4.3, -1.9],
-    target: [-3.2, 1.05, -7.2],
+    position: [-0.9, 4.3, -2.1],
+    target: [-2.95, 1.05, -7.4],
     color: '#2979FF',
   },
   {
     id: 'UiAgent',
     label: '4. Giao Diện',
     shortLabel: '4. Giao Diện',
-    position: [0.8, 4.3, -1.9],
-    target: [3.2, 1.05, -7.2],
+    position: [0.9, 4.3, -2.1],
+    target: [2.95, 1.05, -7.4],
     color: '#E040FB',
   },
   {
     id: 'IntegratorAgent',
     label: '5. Hợp Nhất',
     shortLabel: '5. Hợp Nhất',
-    position: [1.8, 4.3, -0.9],
-    target: [7.5, 1.05, -3.5],
+    position: [2.0, 4.3, -1.0],
+    target: [8.6, 1.05, -2.8],
     color: '#00E676',
   },
   {
     id: 'AntigravityAgent',
     label: '6. Antigravity',
     shortLabel: '6. Antigravity',
-    position: [1.8, 4.3, 0.9],
-    target: [7.5, 1.05, 3.5],
+    position: [2.0, 4.3, 1.0],
+    target: [8.6, 1.05, 2.8],
     color: '#A78BFA',
   },
   {
     id: 'QaAgent',
     label: '7. Kiểm Thử',
     shortLabel: '7. Kiểm Thử',
-    position: [0.7, 4.3, 1.8],
-    target: [2.8, 1.05, 7.2],
+    position: [1.3, 4.3, 2.0],
+    target: [4.45, 1.05, 7.5],
     color: '#FF5252',
   },
   {
+    id: 'ReviewAgent',
+    label: '8. Tổng Duyệt',
+    shortLabel: '8. Tổng Duyệt',
+    position: [0, 4.3, 1.9],
+    target: [0, 1.05, 7.5],
+    color: '#F59E0B',
+  },
+  {
     id: 'GitHubAgent',
-    label: '8. GitHub',
-    shortLabel: '8. GitHub',
-    position: [-0.7, 4.3, 1.8],
-    target: [-2.8, 1.05, 7.2],
+    label: '9. GitHub',
+    shortLabel: '9. GitHub',
+    position: [-1.3, 4.3, 2.0],
+    target: [-4.45, 1.05, 7.5],
     color: '#ECEFF1',
   },
 ];
@@ -408,6 +521,8 @@ export function createDefaultAgentStatuses(): Record<AgentId, AgentRuntimeStatus
         queuedTaskIds: [],
         activeTaskId: null,
         activeTaskTitle: null,
+        currentActivity: '',
+        activityStartedAt: null,
         lastOutputPreview: '',
         lastCompletedAt: null,
         tasksCompletedCount: 0,
@@ -417,6 +532,48 @@ export function createDefaultAgentStatuses(): Record<AgentId, AgentRuntimeStatus
     {} as Record<AgentId, AgentRuntimeStatus>,
   );
 }
+
+export const AGENT_LIVE_PHASE_TEXT: Record<
+  AgentId,
+  { thinking: string; working: string }
+> = {
+  IdeaAgent: {
+    thinking: 'Đang đọc prompt yêu cầu & xác định bài toán cốt lõi...',
+    working: 'Đang đề xuất ý tưởng, persona & kịch bản MVP cho dự án...',
+  },
+  EditorAgent: {
+    thinking: 'Đang đối chiếu ý tưởng với phạm vi nền tảng mục tiêu...',
+    working: 'Đang chuẩn hóa đặc tả SRS, User Stories & Acceptance Criteria...',
+  },
+  CoderAgent: {
+    thinking: 'Đang đọc đặc tả SRS & lựa chọn kiến trúc mô-đun phù hợp...',
+    working: 'Đang thiết kế kiến trúc lõi, data flow & mã nguồn mô-đun...',
+  },
+  UiAgent: {
+    thinking: 'Đang phân tích luồng màn hình & hệ thống Design Tokens...',
+    working: 'Đang dựng Layout, Theme Sáng/Tối & thông số UI đa nền tảng...',
+  },
+  IntegratorAgent: {
+    thinking: 'Đang rà soát đồng bộ giữa Kiến Trúc Lõi và Giao Diện...',
+    working: 'Đang đóng gói Blueprint & Master Prompt bàn giao sang Bước 6...',
+  },
+  AntigravityAgent: {
+    thinking: 'Đang tiếp nhận Blueprint & chuẩn bị cấu trúc thư mục dự án...',
+    working: 'Đang sinh mã nguồn chi tiết & đồng bộ workspace Antigravity...',
+  },
+  QaAgent: {
+    thinking: 'Đang nạp danh sách tệp mã nguồn & kịch bản kiểm thử...',
+    working: 'Đang rà soát lỗi biên dịch, bảo mật, test & build dự án...',
+  },
+  ReviewAgent: {
+    thinking: 'Đang tổng hợp kết quả từ Thiết kế, Antigravity & Kiểm Thử QA...',
+    working: 'Đang lập báo cáo trình Hội Đồng Tổng Duyệt trước khi phát hành...',
+  },
+  GitHubAgent: {
+    thinking: 'Đang kiểm tra trạng thái phê duyệt & cấu hình repository...',
+    working: 'Đang chuẩn bị Semantic Commit, Release Notes & đẩy lên GitHub...',
+  },
+};
 
 export function createDefaultVoiceProfiles(): Record<AgentId, AgentVoiceProfile> {
   return AGENTS_LIST.reduce(
@@ -435,7 +592,8 @@ export const WORKFLOW_LINK_DESCRIPTIONS: Record<number, string> = {
   3: 'Thiết kế UI/UX',
   4: 'Blueprint → Antigravity',
   5: 'Mã nguồn → Kiểm Thử QA',
-  6: 'QA Đạt → Phát Hành GitHub',
+  6: 'QA → Hội Đồng Tổng Duyệt',
+  7: 'Tổng Duyệt → Phát Hành GitHub',
 };
 
 export interface UiAccentThemeMeta {
@@ -577,6 +735,12 @@ export function createDefaultUiConfig(): UiCustomizationConfig {
     showRightPanel: true,
     showCameraBar: true,
     showWorkflowBar: true,
+    workflowBarCollapsed: false,
+    showWorkflowDiagram: true,
+    showWorkflowSimControls: true,
+    show3DWorkflowNetwork: true,
+    showNotifications: true,
+    showDynamicIsland: true,
     autoFollowWorkflow: false,
     show3DLabels: true,
     compactMode: false,
@@ -635,13 +799,29 @@ export function createDefaultProviderConfig(): DepartmentProviderConfig {
       autoExportOnComplete: true,
       autoInvokeAgy: true,
       autoFixOnQaFail: true,
+      requireApprovalBeforeGithub: true,
+      simulateQaErrorOnce: false,
       autoOpenOnComplete: true,
       autoOpenMode: 'antigravity',
       agyPath: '',
       agyMode: 'auto',
       agyModel: '',
-      agyTimeoutSec: 300,
+      agyTimeoutSec: 600,
+      autoSwitchModel: true,
+      agyFallbackModels: [
+        'gemini-3.8-flash-high',
+        'gemini-4-carbon-medium',
+        'claude-sonnet-5-5-medium',
+        'gemini-4-argon-medium',
+        'gpt-oss-120b-medium',
+      ],
+      quotaCooldownMin: 15,
+      quotaWarnThreshold: 1,
+      apkStartPath: '',
+      apkStartDevice: '127.0.0.1:5555',
+      preferApkStart: true,
       exportBaseDir: 'E:\\New\\PB3DAUTO\\exports',
+      releaseOutputDir: 'E:\\New\\PB3DAUTO\\releases',
     },
     voice: {
       enabled: true,
@@ -653,17 +833,24 @@ export function createDefaultProviderConfig(): DepartmentProviderConfig {
       agentProfiles: createDefaultVoiceProfiles(),
     },
     ui: createDefaultUiConfig(),
+    skills: {
+      enabled: true,
+      autoMatchByTask: true,
+      disabledSkillIds: [],
+    },
   };
 }
 
 function platformLabelVi(platform: TargetPlatform): string {
   switch (platform) {
     case 'android':
-      return 'Android';
+      return 'Android (.apk)';
     case 'windows':
-      return 'Windows';
+      return 'Windows (.exe)';
+    case 'web':
+      return 'Web (SPA / Static Bundle)';
     default:
-      return 'Android & Windows';
+      return 'Đa nền tảng (Windows, Android & Web)';
   }
 }
 
@@ -688,6 +875,28 @@ function deterministicScore(seedStr: string): number {
 }
 
 export function generateSimulationOutput(
+  agentId: AgentId,
+  task: PipelineTask,
+  previousResults: Partial<Record<AgentId, AgentStepResult>>,
+): { content: string; summary: string; qualityScore?: number } {
+  const base = generateBaseSimulationOutput(agentId, task, previousResults);
+  const matched = selectRelevantSkillsForTask({
+    agentId,
+    task,
+    catalog: getActiveCompanySkills(),
+    limit: 4,
+  });
+  if (matched.length === 0) {
+    return base;
+  }
+  const skillTags = matched.map((s) => `\`${s.id}\``).join(', ');
+  return {
+    ...base,
+    content: `${base.content}\n\n- **Kỹ năng công ty đã áp dụng (${matched.length}):** ${skillTags}`,
+  };
+}
+
+function generateBaseSimulationOutput(
   agentId: AgentId,
   task: PipelineTask,
   previousResults: Partial<Record<AgentId, AgentStepResult>>,
@@ -863,21 +1072,27 @@ export function generateSimulationOutput(
         `| TC-02 | Unit | Core | Đạt | Chuẩn hóa dữ liệu & khôi phục hàng đợi offline |`,
         `| TC-03 | Integration | Android | Đạt | Thu hồi quyền lưu trữ & xin lại không mất state |`,
         `| TC-04 | UI / UX | Windows | Đạt | Co giãn cửa sổ từ 1024px lên 4K DPI 150% mượt |`,
-        `| TC-05 | Security & ${plat} | QA Gate | Đạt | Không rò rỉ API key/secret, đủ điều kiện lên Bước 8 GitHub |`,
+        `| TC-05 | Security & ${plat} | QA Gate | Đạt | Không rò rỉ API key/secret, đủ điều kiện sang Bước 8 Tổng Duyệt |`,
         '',
         `### 3. Kết Luận Cổng Kiểm Soát QA`,
         `- Không phát hiện rò rỉ khóa bí mật hay lỗi cấu trúc trong workspace.`,
-        `- Đạt ngưỡng phát hành (>= 75/100), phê duyệt chuyển tiếp sang **Bước 8: Quản Lý Phát Hành GitHub**.`,
+        `- Đạt ngưỡng kiểm thử (>= 75/100), chuyển tiếp sang **Bước 8: Hội Đồng Tổng Duyệt** trước khi phát hành GitHub.`,
       ].join('\n');
 
-      const summary = `Đã kiểm thử thực tế mã nguồn sau Antigravity cho ${task.title}. Điểm chất lượng đạt ${qaScore} trên 100 điểm, phê duyệt chuyển sang GitHub.`;
+      const summary = `Đã kiểm thử thực tế mã nguồn sau Antigravity cho ${task.title}. Điểm chất lượng đạt ${qaScore} trên 100 điểm, chuyển sang Hội Đồng Tổng Duyệt.`;
       return { content, summary, qualityScore: qaScore };
     }
 
     case 'AntigravityAgent': {
+      const revisionBanner = task.latestRevisionPrompt
+        ? `- **Chế độ thực thi:** Áp dụng Prompt chỉnh sửa từ Tổng Duyệt (lần #${task.revisionCount || 1}): _${task.latestRevisionPrompt.slice(0, 140)}_\n`
+        : (task.qaFixAttempts ?? 0) > 0
+          ? `- **Chế độ thực thi:** Tự động sửa lỗi theo phản hồi Bước 7 QA (lần #${task.qaFixAttempts})\n`
+          : '';
       const content = [
         `### 1. Thực Thi Antigravity Auto-Code Từ Blueprint Hợp Nhất (${slug})`,
         `- **Dự án:** ${task.title} (\`${slug}\`)`,
+        revisionBanner.trim(),
         `- **Nền tảng mục tiêu:** ${plat} | **Đầu vào:** Bản thiết kế hợp nhất Bước 1→5`,
         `- **Quy trình tự động:** Xuất \`ANTIGRAVITY_HANDOFF.md\` + tách file khởi tạo -> Gọi \`agy.exe --mode auto\` để viết code & unit test thực tế trong workspace -> Bàn giao sang Bước 7 (Chuyên Viên Kiểm Thử QA).`,
         '',
@@ -907,7 +1122,7 @@ export function generateSimulationOutput(
         `  "projectSlug": "${slug}",`,
         `  "platform": "${task.targetPlatform}",`,
         `  "handoffDoc": "ANTIGRAVITY_HANDOFF.md",`,
-        `  "nextStep": "QaAgent (kiểm thử workspace & build) -> GitHubAgent (git commit & release)",`,
+        `  "nextStep": "QaAgent (Bước 7 kiểm thử) -> ReviewAgent (Bước 8 tổng duyệt) -> GitHubAgent (Bước 9 git commit & release)",`,
         `  "verifyCommands": [`,
         `    "npx tsc --noEmit",`,
         `    "npm test",`,
@@ -915,39 +1130,79 @@ export function generateSimulationOutput(
         `  ]`,
         `}`,
         '```',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const summary = task.latestRevisionPrompt
+        ? `Antigravity Auto-Code đã xử lý yêu cầu chỉnh sửa lần #${task.revisionCount || 1} cho ${task.title}, chuyển sang Bước 7 Kiểm Thử QA.`
+        : `Đã xuất workspace ANTIGRAVITY_HANDOFF.md và triển khai mã nguồn cho ${task.title}, chuyển sang Bước 7 Chuyên Viên Kiểm Thử QA.`;
+      return { content, summary };
+    }
+
+    case 'ReviewAgent': {
+      const qaResult = task.qaVerification;
+      const verifiedScore = qaResult?.score ?? previousResults.QaAgent?.qualityScore ?? qaScore;
+      const openErrors = qaResult && !qaResult.passed ? qaResult.errorDetails : [];
+      const escalatedNote = task.qaEscalatedToReview
+        ? `- **Lưu ý chuyển cấp từ QA:** Dự án được chuyển qua Tổng Duyệt kèm ${openErrors.length || qaResult?.issues.length || 1} lỗi/cảnh báo cần xem xét.`
+        : `- **Kiểm thử QA:** Đạt chuẩn nghiệm thu (${verifiedScore}/100).`;
+      const revLine = (task.revisionCount ?? 0) > 0
+        ? `- **Số vòng chỉnh sửa theo Prompt:** ${task.revisionCount} lần.`
+        : `- **Số vòng chỉnh sửa:** Lần tổng duyệt đầu tiên.`;
+
+      const content = [
+        `### 1. Hồ Sơ Hội Đồng Tổng Duyệt Dự Án — ${task.title}`,
+        `- **Ngày tổng duyệt:** ${today} | **Nền tảng:** ${plat}`,
+        escalatedNote,
+        revLine,
+        '',
+        `### 2. Bảng Đánh Giá Sẵn Sàng Phát Hành (Release Readiness)`,
+        `| Hạng mục | Trạng thái | Ghi chú |`,
+        `| --- | --- | --- |`,
+        `| Thiết kế & Hợp nhất (B1–B5) | Đạt | Đủ đặc tả SRS, Clean Architecture & UI 4 trạng thái |`,
+        `| Mã nguồn Antigravity (B6) | Hoàn tất | Đã đóng gói \`ANTIGRAVITY_HANDOFF.md\` & mã nguồn workspace |`,
+        `| Kiểm thử QA (B7) | ${openErrors.length > 0 ? 'Cần quyết định' : 'Đạt'} | Điểm ${verifiedScore}/100 (${openErrors.length} lỗi tồn đọng) |`,
+        '',
+        `### 3. Lựa Chọn Quyết Định Tại Cổng Tổng Duyệt (Bước 8)`,
+        `1. **Nhập Prompt chỉnh sửa dự án:** Gửi chỉ đạo trực tiếp quay lại Bước 6 Antigravity Auto-Code để sửa đổi/bổ sung tính năng.`,
+        `2. **Duyệt phát hành lên GitHub:** Thông qua và chuyển ngay sang Bước 9 Quản Lý Phát Hành GitHub.`,
       ].join('\n');
 
-      const summary = `Đã xuất workspace ANTIGRAVITY_HANDOFF.md và triển khai mã nguồn cho ${task.title}, chuyển sang Bước 7 Chuyên Viên Kiểm Thử QA.`;
+      const summary =
+        openErrors.length > 0
+          ? `Hội Đồng Tổng Duyệt tiếp nhận ${task.title} với ${openErrors.length} cảnh báo QA. Vui lòng nhập Prompt chỉnh sửa hoặc Duyệt lên GitHub.`
+          : `Hội Đồng Tổng Duyệt đã tổng hợp hồ sơ ${task.title} (QA ${verifiedScore}/100). Chờ nhập Prompt chỉnh sửa hoặc Duyệt đẩy lên GitHub.`;
       return { content, summary };
     }
 
     case 'GitHubAgent': {
       const verifiedScore = previousResults.QaAgent?.qualityScore ?? qaScore;
-      const agyFiles = previousResults.AntigravityAgent ? ' (mã nguồn từ Bước 6 Antigravity & đã qua Bước 7 QA)' : '';
+      const agyFiles = previousResults.AntigravityAgent ? ' (mã nguồn từ Bước 6 Antigravity, qua Bước 7 QA & Bước 8 Tổng Duyệt)' : '';
       const content = [
-        `### 1. Phát Hành Mã Nguồn Lên GitHub (Sau Bước 6 Antigravity & Bước 7 QA Đạt)`,
+        `### 1. Phát Hành Mã Nguồn Lên GitHub (Sau Bước 7 QA & Bước 8 Tổng Duyệt)`,
         `- **Nhánh phát hành:** \`feat/${slug}\` -> \`main\``,
         `- **Phạm vi đóng gói:** Toàn bộ workspace dự án${agyFiles}`,
-        `- **Kết quả QA trước phát hành:** ${verifiedScore}/100 điểm (Đạt ngưỡng nghiệm thu)`,
-        `- **Semantic Commit:** \`feat(${slug}): auto-code via antigravity, verified by QA & release ${plat.toLowerCase()} build\``,
+        `- **Kết quả QA trước phát hành:** ${verifiedScore}/100 điểm | **Trạng thái Tổng Duyệt:** Đã phê duyệt`,
+        `- **Semantic Commit:** \`feat(${slug}): auto-code via antigravity, verified by QA, approved & release ${plat.toLowerCase()} build\``,
         `- **Tệp cấu hình phát hành:**`,
         `  - \`.gitignore\` (loại trừ \`.env\`, \`*.keystore\`, \`node_modules/\`, \`build/\`, \`.gradle/\`, \`bin/\`, \`obj/\`)`,
         `  - \`ANTIGRAVITY_HANDOFF.md\` & \`antigravity.plan.json\``,
         '',
-        `### 2. Lệnh Git Sau Khi Antigravity Code Xong & QA Nghiệm Thu Đạt`,
+        `### 2. Lệnh Git Sau Khi Tổng Duyệt Chấp Thuận Phát Hành`,
         '```bash',
         `git init`,
         `git checkout -B feat/${slug}`,
         `git add -A`,
-        `git commit -m "feat(${slug}): implement, QA-verify & release via 8-agent antigravity pipeline"`,
+        `git commit -m "feat(${slug}): implement, QA-verify, approve & release via 9-agent antigravity pipeline"`,
         `git push -u origin feat/${slug}`,
         '```',
         '',
         `### 3. Ghi Chú Phát Hành (Release Notes)`,
-        `- Hoàn tất Bước 6 Antigravity Auto-Code, vượt qua Bước 7 Chuyên Viên Kiểm Thử (${verifiedScore}/100 điểm) và chốt phiên bản phát hành Bước 8 GitHub.`,
+        `- Hoàn tất Bước 6 Antigravity Auto-Code, kiểm thử Bước 7 QA (${verifiedScore}/100 điểm), được Hội Đồng Tổng Duyệt Bước 8 thông qua và chốt phiên bản phát hành Bước 9 GitHub.`,
       ].join('\n');
 
-      const summary = `Đã tạo commit ngữ nghĩa và gói phát hành GitHub sau khi Antigravity viết mã và QA nghiệm thu đạt (${verifiedScore}/100) cho ${task.title}.`;
+      const summary = `Đã tạo commit ngữ nghĩa và gói phát hành GitHub sau khi qua Bước 7 QA (${verifiedScore}/100) và Bước 8 Tổng Duyệt cho ${task.title}.`;
       return { content, summary };
     }
   }

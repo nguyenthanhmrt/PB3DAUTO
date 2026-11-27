@@ -77,6 +77,8 @@ export function estimateBaselineStepMs(
       : 1200;
   } else if (agentId === 'QaAgent') {
     baseMs += 900;
+  } else if (agentId === 'ReviewAgent') {
+    baseMs += 600;
   } else if (agentId === 'GitHubAgent') {
     baseMs += 900;
   }
@@ -143,6 +145,31 @@ export function computeTaskProgressMetrics(
       estimatedTotalMs: elapsedMs > 0 ? elapsedMs : estimatedTotalMs,
       estimatedFinishAt: null,
       stageLabel: `Hoàn thành ${totalSteps}/${totalSteps} bước`,
+      speedRatio,
+    };
+  }
+
+  if (task.status === 'awaiting_qa_decision' || task.status === 'awaiting_approval') {
+    const elapsedMs = task.startedAt ? Math.max(0, nowMs - task.startedAt) : 0;
+    const errCount =
+      task.qaVerification?.errorDetails?.length ||
+      task.qaVerification?.issues?.length ||
+      0;
+    return {
+      completedSteps,
+      totalSteps,
+      progressPct: Math.min(
+        95,
+        Math.max(10, Math.round((completedSteps / totalSteps) * 100)),
+      ),
+      elapsedMs,
+      etaMs: null,
+      estimatedTotalMs,
+      estimatedFinishAt: null,
+      stageLabel:
+        task.status === 'awaiting_qa_decision'
+          ? `B7/${totalSteps} · QA phát hiện ${errCount} lỗi · Chờ chọn Sửa hoặc Tổng Duyệt`
+          : `B8/${totalSteps} · Tổng Duyệt · Chờ Prompt sửa hoặc Duyệt GitHub`,
       speedRatio,
     };
   }

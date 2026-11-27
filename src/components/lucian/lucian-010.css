@@ -1,0 +1,354 @@
+/* Lucian UX/UI Prompt #010 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#010 */
+.u010 {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+}
+
+.u010-grp {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--ux-ink);
+  color: var(--ux-page);
+  box-shadow: 0 14px 28px -14px var(--ux-shadow-strong);
+  transition:
+    background-color 0.5s var(--ux-ease),
+    color 0.5s var(--ux-ease),
+    transform 0.45s var(--ux-spring);
+}
+
+.u010-main {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 14px 0 0 14px;
+  background: none;
+  color: inherit;
+  overflow: hidden;
+  transition: transform 0.45s var(--ux-spring);
+}
+
+.u010-main:active {
+  transform: scale(0.97);
+}
+
+.u010-main:focus-visible,
+.u010-caret:focus-visible {
+  outline: 2px solid var(--ux-accent);
+  outline-offset: 2px;
+}
+
+.u010-ic {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--ux-grad);
+  color: #fff;
+}
+
+.u010-ic svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition:
+    opacity 0.3s var(--ux-ease),
+    transform 0.5s var(--ux-spring);
+}
+
+.u010-ic .u010-spin,
+.u010-ic .u010-ok {
+  position: absolute;
+  opacity: 0;
+  transform: scale(0.4);
+}
+
+.u010-spin {
+  animation: u010-rot 0.9s linear infinite;
+}
+
+@keyframes u010-rot {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.u010-labs {
+  position: relative;
+  height: 20px;
+  overflow: hidden;
+  flex: 1;
+  text-align: left;
+}
+
+.u010-labs span {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 20px;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    transform 0.5s var(--ux-spring),
+    opacity 0.3s var(--ux-ease);
+}
+
+.u010-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--ux-grad);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  opacity: 0;
+}
+
+.u010[data-state='busy'] .u010-bar {
+  opacity: 1;
+  animation: u010-fill 1.25s cubic-bezier(0.4, 0.1, 0.3, 1) forwards;
+}
+
+@keyframes u010-fill {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.u010[data-state='busy'] .u010-main {
+  cursor: progress;
+}
+
+.u010[data-state='busy'] .u010-ic .u010-go {
+  opacity: 0;
+  transform: translate(6px, -6px) scale(0.6);
+}
+
+.u010[data-state='busy'] .u010-ic .u010-spin {
+  opacity: 1;
+  transform: none;
+}
+
+.u010[data-state='done'] .u010-grp {
+  background: var(--ux-mint);
+}
+
+.u010[data-state='done'] .u010-main,
+.u010[data-state='done'] .u010-caret {
+  color: #ffffff;
+}
+
+.u010[data-state='done'] .u010-ic {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.u010[data-state='done'] .u010-ic .u010-go {
+  opacity: 0;
+}
+
+.u010[data-state='done'] .u010-ic .u010-ok {
+  opacity: 1;
+  transform: none;
+}
+
+.u010-div {
+  width: 1px;
+  margin: 10px 0;
+  background: color-mix(in srgb, var(--ux-page) 24%, transparent);
+}
+
+.u010-caret {
+  width: 40px;
+  height: 100%;
+  flex: none;
+  border: 0;
+  border-radius: 0 14px 14px 0;
+  background: none;
+  color: inherit;
+  display: grid;
+  place-items: center;
+  transition: background-color 0.3s var(--ux-ease);
+}
+
+.u010-caret:hover {
+  background: color-mix(in srgb, var(--ux-page) 10%, transparent);
+}
+
+.u010-caret svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.5s var(--ux-spring);
+}
+
+.u010[data-open='1'] .u010-caret svg {
+  transform: rotate(180deg);
+}
+
+.u010-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 40;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 16px;
+  background: var(--ux-surface);
+  box-shadow:
+    0 0 0 1px var(--ux-line-2),
+    0 24px 48px -18px var(--ux-shadow-strong);
+  transform-origin: 85% 100%;
+  opacity: 0;
+  transform: translateY(10px) scale(0.94);
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 0.2s var(--ux-ease),
+    transform 0.45s var(--ux-spring),
+    visibility 0s linear 0.45s;
+}
+
+.u010[data-open='1'] .u010-menu {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  visibility: visible;
+  transition:
+    opacity 0.25s var(--ux-ease) 0.04s,
+    transform 0.55s var(--ux-spring),
+    visibility 0s;
+}
+
+.u010-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  text-align: left;
+  color: var(--ux-ink);
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    background-color 0.25s var(--ux-ease),
+    opacity 0.3s var(--ux-ease),
+    transform 0.45s var(--ux-spring);
+}
+
+.u010[data-open='1'] .u010-opt {
+  opacity: 1;
+  transform: none;
+}
+
+.u010[data-open='1'] li:nth-child(2) .u010-opt {
+  transition-delay: 0.04s;
+}
+
+.u010[data-open='1'] li:nth-child(3) .u010-opt {
+  transition-delay: 0.08s;
+}
+
+.u010-opt:hover,
+.u010-opt:focus-visible {
+  background: var(--ux-surface-2);
+  outline: none;
+}
+
+.u010-oi {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+
+.u010-oi svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.u010-opt b {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.u010-opt small {
+  display: block;
+  margin-top: 1px;
+  font-size: 10.5px;
+  color: var(--ux-ink-3);
+}
+
+.u010-chk {
+  margin-left: auto;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ux-accent);
+  color: var(--ux-accent-ink);
+  transform: scale(0);
+  transition: transform 0.45s var(--ux-spring);
+}
+
+.u010-chk svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.u010-opt[aria-checked='true'] .u010-chk {
+  transform: none;
+}
+
+.u010-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

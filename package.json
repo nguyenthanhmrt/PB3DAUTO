@@ -5,10 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:live": "node scripts/dev-live.js",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "bridge": "node scripts/cit-voice-bridge.js",
     "test": "vitest run",
+    "test:app": "node scripts/app-test-runner.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

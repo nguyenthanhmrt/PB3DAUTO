@@ -8,6 +8,19 @@ export default defineConfig({
     port: 5174,
     host: 'localhost',
     strictPort: true,
+    watch: {
+      ignored: [
+        '**/exports/**',
+        '**/releases/**',
+        '**/test-reports/**',
+        '**/dist/**',
+        '**/.git/**',
+        /[\\/](exports|releases|test-reports)([\\/]|$)/,
+      ],
+    },
+  },
+  optimizeDeps: {
+    entries: ['index.html'],
   },
   build: {
     rollupOptions: {

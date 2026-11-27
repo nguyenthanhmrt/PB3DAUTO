@@ -70,6 +70,9 @@ export function createMonitorScreenTexture(
       case 'QaAgent':
         drawQaScreen(ctx, accentColor);
         break;
+      case 'ReviewAgent':
+        drawReviewScreen(ctx, accentColor);
+        break;
       case 'GitHubAgent':
         drawGitHubScreen(ctx, accentColor);
         break;
@@ -99,6 +102,8 @@ function getHeaderTitle(agentId: AgentId): string {
       return 'MERGE PIPELINE · DATA FLOW';
     case 'QaAgent':
       return 'QA DIAGNOSTICS · TEST MATRIX';
+    case 'ReviewAgent':
+      return 'EXECUTIVE REVIEW · APPROVAL GATE';
     case 'GitHubAgent':
       return 'GITHUB RELEASE · GIT WORKFLOW';
     case 'AntigravityAgent':
@@ -313,4 +318,36 @@ function drawAntigravityScreen(ctx: CanvasRenderingContext2D, accent: string): v
   ctx.fillStyle = accent;
   ctx.font = 'bold 14px monospace';
   ctx.fillText('> READY TO CODE IN ANTIGRAVITY IDE', 42, 206);
+}
+
+function drawReviewScreen(ctx: CanvasRenderingContext2D, accent: string): void {
+  ctx.fillStyle = '#14110A';
+  ctx.fillRect(24, 48, 464, 184);
+  ctx.strokeStyle = accent;
+  ctx.strokeRect(24, 48, 464, 184);
+
+  ctx.font = 'bold 15px monospace';
+  ctx.fillStyle = '#FBBF24';
+  ctx.fillText('APPROVAL GATE · STEP 8 REVIEW', 42, 80);
+
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(42, 96, 428, 44);
+  ctx.fillStyle = '#E2E8F0';
+  ctx.font = '12px monospace';
+  ctx.fillText('PROMPT: Tuy chinh tinh nang / sua loi -> B6', 54, 122);
+
+  ctx.fillStyle = '#064E3B';
+  ctx.fillRect(42, 156, 205, 52);
+  ctx.strokeStyle = '#10B981';
+  ctx.strokeRect(42, 156, 205, 52);
+  ctx.fillStyle = '#6EE7B7';
+  ctx.font = 'bold 13px monospace';
+  ctx.fillText('[APPROVE -> GITHUB]', 58, 187);
+
+  ctx.fillStyle = '#451A03';
+  ctx.fillRect(262, 156, 208, 52);
+  ctx.strokeStyle = accent;
+  ctx.strokeRect(262, 156, 208, 52);
+  ctx.fillStyle = '#FDE68A';
+  ctx.fillText('[REVISE -> ANTIGRAV]', 278, 187);
 }

@@ -12,12 +12,17 @@ import {
   RefreshCw,
   Rocket,
   RotateCcw,
+  Search,
   Server,
+  Sparkles,
   Square,
   Volume2,
   X,
   Zap,
 } from 'lucide-react';
+import {
+  SKILL_CATEGORY_META,
+} from '../agents/companySkills';
 import {
   AGENTS_BY_ID,
   AGENTS_LIST,
@@ -32,13 +37,17 @@ import {
 } from '../services/llmProvider';
 import { startCitVoiceBackend } from '../services/ttsProvider';
 import { departmentStore } from '../store/departmentStore';
-import { testAgyCliConnection } from '../utils/antigravityExporter';
+import { testAgyCliConnection, manageApkStartViaBridge } from '../utils/antigravityExporter';
 import {
   AgentApiTestResult,
   AgentId,
+  AgyQuotaOverview,
   BridgeHealthInfo,
+  CompanySkillCategory,
+  CompanySkillItem,
   DepartmentProviderConfig,
   LlmProviderKind,
+  TestEnvironmentInfo,
   VoiceOption,
 } from '../types/agent';
 
@@ -173,7 +182,10 @@ interface ProviderSettingsModalProps {
   open: boolean;
   config: DepartmentProviderConfig;
   bridgeHealth: BridgeHealthInfo | null;
+  agyQuota: AgyQuotaOverview | null;
+  testEnv: TestEnvironmentInfo | null;
   availableVoices: VoiceOption[];
+  companySkills: CompanySkillItem[];
   onClose: () => void;
 }
 
@@ -181,10 +193,19 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
   open,
   config,
   bridgeHealth,
+  agyQuota,
+  testEnv,
   availableVoices,
+  companySkills,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'llm' | 'voice' | 'github'>('llm');
+  const [tab, setTab] = useState<'llm' | 'voice' | 'github' | 'skills'>('llm');
+  const [skillQuery, setSkillQuery] = useState('');
+  const [skillCategoryFilter, setSkillCategoryFilter] = useState<
+    CompanySkillCategory | 'all'
+  >('all');
+  const [skillAgentFilter, setSkillAgentFilter] = useState<AgentId | 'all'>('all');
+  const [refreshingSkills, setRefreshingSkills] = useState(false);
   const [draft, setDraft] = useState<DepartmentProviderConfig>(config);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [showGhToken, setShowGhToken] = useState(false);
@@ -220,6 +241,7 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [agyActionBusy, setAgyActionBusy] = useState(false);
 
   const handleTestAgyCli = async () => {
     setAgyTesting(true);
@@ -229,6 +251,70 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
     setAgyTestResult({
       ok: res.ok,
       message: res.message,
+    });
+  };
+
+  const handleRefreshAgyModels = async () => {
+    setAgyActionBusy(true);
+    await departmentStore.refreshAgyQuota(true);
+    setAgyActionBusy(false);
+  };
+
+  const handleResetAgyQuota = async (modelId?: string) => {
+    setAgyActionBusy(true);
+    await departmentStore.resetAgyQuota(modelId);
+    setAgyActionBusy(false);
+  };
+
+  const [apkStartBusy, setApkStartBusy] = useState(false);
+  const [apkStartFeedback, setApkStartFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  const handleApkStartAction = async (action: 'status' | 'start' | 'connect') => {
+    setApkStartBusy(true);
+    setApkStartFeedback(null);
+    const res = await manageApkStartViaBridge(draft, { action });
+    await departmentStore.refreshTestEnvironment();
+    setApkStartBusy(false);
+    setApkStartFeedback({
+      ok: res.ok,
+      message: res.message,
+    });
+  };
+
+  const toggleAgyFallbackModel = (modelId: string) => {
+    setDraft((prev) => {
+      const current = prev.antigravity.agyFallbackModels || [];
+      const exists = current.includes(modelId);
+      return {
+        ...prev,
+        antigravity: {
+          ...prev.antigravity,
+          agyFallbackModels: exists
+            ? current.filter((m) => m !== modelId)
+            : [...current, modelId],
+        },
+      };
+    });
+  };
+
+  const moveAgyFallbackUp = (idx: number) => {
+    if (idx <= 0) return;
+    setDraft((prev) => {
+      const current = [...(prev.antigravity.agyFallbackModels || [])];
+      if (idx >= current.length) return prev;
+      const tmp = current[idx - 1];
+      current[idx - 1] = current[idx];
+      current[idx] = tmp;
+      return {
+        ...prev,
+        antigravity: {
+          ...prev.antigravity,
+          agyFallbackModels: current,
+        },
+      };
     });
   };
 
@@ -417,6 +503,10 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
     departmentStore.testAgentVoice(agentId);
   };
 
+  const activeSkillCount = draft.skills.enabled
+    ? companySkills.filter((s) => !(draft.skills.disabledSkillIds || []).includes(s.id)).length
+    : 0;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-sm p-4"
@@ -446,12 +536,17 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
         </div>
 
         {/* Tabs */}
-        <div className="px-5 pt-3 flex gap-2 border-b border-slate-800">
+        <div className="px-5 pt-3 flex flex-wrap gap-2 border-b border-slate-800">
           {(
             [
               { id: 'llm', label: 'AI Engine (Simulation / Gemini / Ollama)', icon: Cpu },
               { id: 'voice', label: 'Giọng Nói CIT Voice (E:\\New\\SOFT\\cit voice)', icon: Volume2 },
               { id: 'github', label: 'GitHub & Antigravity', icon: GitBranch },
+              {
+                id: 'skills',
+                label: `Kỹ Năng Công Ty (${activeSkillCount}/${companySkills.length})`,
+                icon: Sparkles,
+              },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -1465,7 +1560,43 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
                       }
                     />
                     <span>
-                      Tự động vòng lại Bước 6 (<code>7→6</code>) sửa lỗi nếu Bước 7 QA kiểm thử thất bại (tối đa 1 lần)
+                      Tự động vòng lại Bước 6 (<code>7→6</code>) sửa lỗi ngay khi Bước 7 QA thất bại (bỏ chọn để tạm dừng cho phép bạn chọn tự sửa hoặc chuyển Tổng Duyệt)
+                    </span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={draft.antigravity.requireApprovalBeforeGithub}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          antigravity: {
+                            ...prev.antigravity,
+                            requireApprovalBeforeGithub: e.target.checked,
+                          },
+                        }))
+                      }
+                    />
+                    <span>
+                      Dừng ở <strong>Bước 8: Hội Đồng Tổng Duyệt</strong> để nhập Prompt chỉnh sửa dự án (<code>8→6</code>) hoặc duyệt đẩy lên GitHub (<code>8→9</code>)
+                    </span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={draft.antigravity.simulateQaErrorOnce}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          antigravity: {
+                            ...prev.antigravity,
+                            simulateQaErrorOnce: e.target.checked,
+                          },
+                        }))
+                      }
+                    />
+                    <span>
+                      Thử nghiệm QA phát hiện lỗi chi tiết ở lần chạy đầu (để kiểm thử trực tiếp luồng <code>7→6</code> &amp; <code>7→8</code> trong chế độ Mô phỏng)
                     </span>
                   </label>
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
@@ -1483,7 +1614,7 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
                           }))
                         }
                       />
-                      <span>Tự động mở dự án ngay khi hoàn tất đủ 8 bước</span>
+                      <span>Tự động mở dự án ngay khi hoàn tất đủ 9 bước</span>
                     </label>
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] text-slate-400">
@@ -1532,8 +1663,8 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
                       }
                       className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-slate-100 font-mono"
                     >
-                      <option value="auto">auto (Tự động viết code + chạy lệnh)</option>
-                      <option value="accept-edits">accept-edits (Chỉ tự sửa file)</option>
+                      <option value="auto">auto (Khuyên dùng · Tự sửa file &amp; chạy lệnh build/test)</option>
+                      <option value="accept-edits">accept-edits (Tự sửa file + bỏ qua hỏi quyền)</option>
                       <option value="plan">plan (Chỉ lập kế hoạch kiểm thử)</option>
                     </select>
                   </div>
@@ -1541,6 +1672,7 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
                     <label className="block text-slate-400 mb-1">Model agy (trống = mặc định CLI)</label>
                     <input
                       type="text"
+                      list="agy-model-catalog-list"
                       value={draft.antigravity.agyModel}
                       onChange={(e) =>
                         setDraft((prev) => ({
@@ -1554,6 +1686,13 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
                       placeholder="vd: gemini-3.8-flash-high"
                       className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-slate-100 font-mono"
                     />
+                    <datalist id="agy-model-catalog-list">
+                      {(agyQuota?.models || []).map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </datalist>
                   </div>
                   <div>
                     <label className="block text-slate-400 mb-1">Timeout agy (giây)</label>
@@ -1619,13 +1758,359 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
                     />
                   </div>
                 </div>
+
+                {/* Quản lý Hạn Mức & Chuyển Model Linh Hoạt */}
+                <div className="p-3 rounded-xl bg-slate-900/75 border border-violet-500/30 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-violet-300" />
+                      <span className="font-semibold text-slate-100 text-[11.5px]">
+                        Quản lý Hạn Mức &amp; Chuyển Model Linh Hoạt (Antigravity)
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={agyActionBusy}
+                        onClick={() => void handleRefreshAgyModels()}
+                        className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10.5px] text-slate-100 flex items-center gap-1 disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`w-3 h-3 text-cyan-300 ${agyActionBusy ? 'animate-spin' : ''}`}
+                        />
+                        <span>Tải model từ agy.exe</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={agyActionBusy}
+                        onClick={() => void handleResetAgyQuota()}
+                        className="px-2 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/40 text-[10.5px] text-violet-100 flex items-center gap-1 disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset hạn mức</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {agyQuota && agyQuota.warningLevel !== 'ok' && (
+                    <div
+                      className={`p-2 rounded-lg border text-[11px] flex items-start gap-2 ${
+                        agyQuota.warningLevel === 'exhausted'
+                          ? 'bg-rose-950/60 border-rose-500/50 text-rose-100'
+                          : 'bg-amber-950/50 border-amber-500/50 text-amber-100'
+                      }`}
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <div className="space-y-0.5">
+                        <div className="font-semibold">{agyQuota.warningMessage}</div>
+                        {agyQuota.earliestResetAt && (
+                          <div className="text-[10px] opacity-85">
+                            Dự kiến hồi phục sớm nhất:{' '}
+                            {new Date(agyQuota.earliestResetAt).toLocaleTimeString('vi-VN')}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-end">
+                    <label className="md:col-span-1 flex items-center gap-2 cursor-pointer text-slate-200 pb-1">
+                      <input
+                        type="checkbox"
+                        checked={draft.antigravity.autoSwitchModel}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            antigravity: {
+                              ...prev.antigravity,
+                              autoSwitchModel: e.target.checked,
+                            },
+                          }))
+                        }
+                      />
+                      <span className="text-[11px]">
+                        Tự động chuyển sang model dự phòng khi 429 / hết hạn mức
+                      </span>
+                    </label>
+                    <div>
+                      <label className="block text-slate-400 mb-1 text-[10.5px]">
+                        Thời gian chờ hồi (phút)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="120"
+                        value={draft.antigravity.quotaCooldownMin}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            antigravity: {
+                              ...prev.antigravity,
+                              quotaCooldownMin: Math.max(1, Number(e.target.value) || 15),
+                            },
+                          }))
+                        }
+                        className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-slate-100 font-mono text-[11px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-400 mb-1 text-[10.5px]">
+                        Cảnh báo khi còn ≤ (model)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="10"
+                        value={draft.antigravity.quotaWarnThreshold}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            antigravity: {
+                              ...prev.antigravity,
+                              quotaWarnThreshold: Math.max(1, Number(e.target.value) || 1),
+                            },
+                          }))
+                        }
+                        className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-slate-100 font-mono text-[11px]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Chuỗi model dự phòng ưu tiên */}
+                  <div className="space-y-1.5">
+                    <div className="text-[10.5px] text-slate-300 font-medium">
+                      Chuỗi model dự phòng ưu tiên ({draft.antigravity.agyFallbackModels.length}):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {draft.antigravity.agyFallbackModels.map((mId, idx) => (
+                        <span
+                          key={`fb-${mId}`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-500/20 border border-violet-400/40 text-[10.5px] font-mono text-violet-100"
+                        >
+                          <span className="text-violet-300 font-bold">{idx + 1}.</span>
+                          <span>{mId}</span>
+                          {idx > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => moveAgyFallbackUp(idx)}
+                              title="Ưu tiên cao hơn"
+                              className="text-slate-300 hover:text-white ml-0.5"
+                            >
+                              ↑
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => toggleAgyFallbackModel(mId)}
+                            title="Bỏ khỏi chuỗi dự phòng"
+                            className="text-rose-300 hover:text-rose-100 ml-0.5"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Trạng thái các model trên máy */}
+                  {agyQuota && agyQuota.models.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[10.5px] text-slate-400">
+                        Bấm để bật/tắt vào chuỗi dự phòng ({agyQuota.availableCount}/{agyQuota.totalCount} khả dụng
+                        {agyQuota.activeModel ? ` · Đang dùng: ${agyQuota.activeModel}` : ''}):
+                      </div>
+                      <div className="flex flex-wrap gap-1 max-h-28 overflow-y-auto tactical-scroll p-1 rounded-lg bg-slate-950/60 border border-slate-800">
+                        {agyQuota.models.map((m) => {
+                          const inChain = draft.antigravity.agyFallbackModels.includes(m.id);
+                          const remainMin =
+                            m.cooldownUntil && m.cooldownUntil > Date.now()
+                              ? Math.max(1, Math.ceil((m.cooldownUntil - Date.now()) / 60000))
+                              : 0;
+                          const statusCls =
+                            m.status === 'exhausted'
+                              ? 'border-rose-500/50 bg-rose-500/15 text-rose-200'
+                              : m.status === 'cooldown'
+                                ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
+                                : inChain
+                                  ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
+                                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500';
+                          return (
+                            <button
+                              key={`cat-${m.id}`}
+                              type="button"
+                              onClick={() => toggleAgyFallbackModel(m.id)}
+                              title={m.lastError || `${m.label} (${m.family} · ${m.tier})`}
+                              className={`px-2 py-0.5 rounded-md border text-[10px] font-mono transition ${statusCls}`}
+                            >
+                              {inChain ? '✓ ' : '+ '}
+                              {m.id}
+                              {remainMin > 0 ? ` (${remainMin}m)` : ''}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Nhật ký chuyển model gần đây */}
+                  {agyQuota && agyQuota.recentEvents.length > 0 && (
+                    <div className="text-[10px] text-slate-300 bg-slate-950/70 border border-slate-800 rounded-lg p-2 space-y-0.5 max-h-20 overflow-y-auto tactical-scroll">
+                      <div className="font-semibold text-slate-400">Sự kiện hạn mức gần đây:</div>
+                      {agyQuota.recentEvents.slice(0, 5).map((ev) => (
+                        <div key={ev.id} className="truncate font-mono">
+                          [{new Date(ev.timestamp).toLocaleTimeString('vi-VN')}] {ev.message}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Liên kết ApkStart (Chạy & Kiểm thử APK trên Windows) */}
+                <div className="p-3 rounded-xl bg-slate-900/75 border border-emerald-500/30 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Rocket className="w-3.5 h-3.5 text-emerald-300" />
+                      <span className="font-semibold text-slate-100 text-[11.5px]">
+                        Liên kết ApkStart (Chạy &amp; Kiểm thử APK trên Windows)
+                      </span>
+                    </div>
+                    {testEnv?.apkStart && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                          testEnv.apkStart.adbConnected
+                            ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-100'
+                            : testEnv.apkStart.exeAvailable
+                              ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-100'
+                              : testEnv.apkStart.status === 'config-only'
+                                ? 'bg-amber-500/20 border-amber-400/50 text-amber-100'
+                                : 'bg-slate-800 border-slate-700 text-slate-400'
+                        }`}
+                      >
+                        {testEnv.apkStart.adbConnected
+                          ? `Đã kết nối ADB (${testEnv.apkStart.device})`
+                          : testEnv.apkStart.exeAvailable
+                            ? `Sẵn sàng (${testEnv.apkStart.device})`
+                            : testEnv.apkStart.status === 'config-only'
+                              ? 'Đã thấy cấu hình (chưa thấy ApkStart.exe)'
+                              : 'Chưa tìm thấy'}
+                      </span>
+                    )}
+                  </div>
+
+                  {testEnv?.apkStart?.settingsPath && (
+                    <div className="text-[10px] font-mono text-slate-300 bg-slate-950/60 border border-slate-800 rounded-lg px-2.5 py-1.5 truncate">
+                      Cấu hình: {testEnv.apkStart.settingsPath}
+                      {testEnv.apkStart.exePath ? ` · Exe: ${testEnv.apkStart.exePath}` : ''}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-slate-400 mb-1 text-[10.5px]">
+                        Đường dẫn ApkStart.exe (trống = tự dò)
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.antigravity.apkStartPath}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            antigravity: {
+                              ...prev.antigravity,
+                              apkStartPath: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="C:\Users\...\ApkStart.exe"
+                        className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1 text-slate-100 font-mono text-[11px]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-400 mb-1 text-[10.5px]">
+                        Địa chỉ ADB ApkStart
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.antigravity.apkStartDevice}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            antigravity: {
+                              ...prev.antigravity,
+                              apkStartDevice: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder="127.0.0.1:5555"
+                        className="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1 text-slate-100 font-mono text-[11px]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-200 text-[11px]">
+                      <input
+                        type="checkbox"
+                        checked={draft.antigravity.preferApkStart}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            antigravity: {
+                              ...prev.antigravity,
+                              preferApkStart: e.target.checked,
+                            },
+                          }))
+                        }
+                      />
+                      <span>Ưu tiên dùng ApkStart khi chạy Test Ảo Hóa / APK</span>
+                    </label>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={apkStartBusy}
+                        onClick={() => void handleApkStartAction('status')}
+                        className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10.5px] text-slate-100 disabled:opacity-50"
+                      >
+                        Quét ApkStart
+                      </button>
+                      <button
+                        type="button"
+                        disabled={apkStartBusy}
+                        onClick={() => void handleApkStartAction('start')}
+                        className="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-[10.5px] text-cyan-100 disabled:opacity-50"
+                      >
+                        Mở ApkStart
+                      </button>
+                      <button
+                        type="button"
+                        disabled={apkStartBusy}
+                        onClick={() => void handleApkStartAction('connect')}
+                        className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-[10.5px] text-emerald-100 disabled:opacity-50"
+                      >
+                        Kết nối ADB
+                      </button>
+                    </div>
+                  </div>
+
+                  {apkStartFeedback && (
+                    <div
+                      className={`text-[10.5px] px-2.5 py-1.5 rounded-lg border ${
+                        apkStartFeedback.ok
+                          ? 'bg-emerald-950/45 border-emerald-500/45 text-emerald-100'
+                          : 'bg-amber-950/45 border-amber-500/45 text-amber-100'
+                      }`}
+                    >
+                      {apkStartFeedback.message}
+                    </div>
+                  )}
+                </div>
               </div>
 
-              {/* GitHub & Git Cục Bộ (Bước 8 — Sau khi Antigravity code xong) */}
+              {/* GitHub & Git Cục Bộ (Bước 9 — Sau khi QA & Tổng Duyệt thông qua) */}
               <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-bold text-slate-100">
-                    GitHub &amp; Git Cục Bộ (Bước 8 — Sau khi Antigravity code xong)
+                    GitHub &amp; Git Cục Bộ (Bước 9 — Sau khi QA &amp; Tổng Duyệt thông qua)
                   </h3>
                 </div>
                 <div className="space-y-1.5">
@@ -1644,7 +2129,7 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
                       }
                     />
                     <span>
-                      Tự động chạy <code>git init &amp;&amp; git commit</code> toàn bộ mã nguồn trong thư mục dự án ở Bước 8 sau khi Bước 6 Antigravity code xong &amp; Bước 7 QA đạt
+                      Tự động chạy <code>git init &amp;&amp; git commit</code> toàn bộ mã nguồn trong thư mục dự án ở Bước 9 sau khi Bước 7 QA &amp; Bước 8 Tổng Duyệt thông qua
                     </span>
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer text-slate-200">
@@ -1748,6 +2233,254 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
                     </div>
                   </div>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'skills' && (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-semibold text-violet-200 flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-violet-300" />
+                      <span>
+                        Thư Viện Kỹ Năng Công Ty ({activeSkillCount}/{companySkills.length} đang bật)
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Toàn bộ 50 skills đã cài (Android Skills + Mobile App UI Design + DevOps/QA) tự động cấp cho 9 AI Agents &amp; ANTIGRAVITY_HANDOFF.md.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          skills: {
+                            ...prev.skills,
+                            enabled: true,
+                            disabledSkillIds: [],
+                          },
+                        }))
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[11px] font-semibold"
+                    >
+                      Bật tất cả ({companySkills.length})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={refreshingSkills}
+                      onClick={() => {
+                        setRefreshingSkills(true);
+                        void departmentStore.refreshCompanySkills().finally(() => {
+                          setRefreshingSkills(false);
+                        });
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-semibold flex items-center gap-1.5 disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${refreshingSkills ? 'animate-spin' : ''}`}
+                      />
+                      <span>Quét lại từ đĩa</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1 text-xs">
+                  <label className="flex items-center gap-2 cursor-pointer text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={draft.skills.enabled}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          skills: { ...prev.skills, enabled: e.target.checked },
+                        }))
+                      }
+                    />
+                    <span>Bật áp dụng toàn bộ Skills cho 9 AI Agents &amp; Antigravity Auto-Code</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={draft.skills.autoMatchByTask}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          skills: {
+                            ...prev.skills,
+                            autoMatchByTask: e.target.checked,
+                          },
+                        }))
+                      }
+                    />
+                    <span>Tự động định tuyến Skill phù hợp nhất theo yêu cầu bài toán</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Bộ lọc tìm kiếm, nhóm & trạm Agent */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[200px]">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={skillQuery}
+                      onChange={(e) => setSkillQuery(e.target.value)}
+                      placeholder="Tìm skill theo tên, từ khóa (vd: compose, security, camera, ui)..."
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 pl-8 pr-2.5 py-1.5 text-xs text-slate-100"
+                    />
+                  </div>
+                  <select
+                    value={skillAgentFilter}
+                    onChange={(e) =>
+                      setSkillAgentFilter(e.target.value as AgentId | 'all')
+                    }
+                    className="rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100"
+                  >
+                    <option value="all">Tất cả 9 AI Agents</option>
+                    {AGENTS_LIST.map((ag) => (
+                      <option key={ag.id} value={ag.id}>
+                        {ag.stepNumber}. {ag.nameVi}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSkillCategoryFilter('all')}
+                    className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition ${
+                      skillCategoryFilter === 'all'
+                        ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                        : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Tất cả ({companySkills.length})
+                  </button>
+                  {(
+                    Object.entries(SKILL_CATEGORY_META) as Array<
+                      [CompanySkillCategory, { label: string; badgeCls: string }]
+                    >
+                  ).map(([catId, meta]) => {
+                    const count = companySkills.filter((s) => s.category === catId).length;
+                    return (
+                      <button
+                        key={catId}
+                        type="button"
+                        onClick={() => setSkillCategoryFilter(catId)}
+                        className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition ${
+                          skillCategoryFilter === catId
+                            ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                            : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {meta.label} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Danh sách Skills */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-[340px] overflow-y-auto pr-1">
+                {companySkills
+                  .filter((skill) => {
+                    if (
+                      skillCategoryFilter !== 'all' &&
+                      skill.category !== skillCategoryFilter
+                    ) {
+                      return false;
+                    }
+                    if (
+                      skillAgentFilter !== 'all' &&
+                      !skill.assignedAgents.includes(skillAgentFilter)
+                    ) {
+                      return false;
+                    }
+                    const q = skillQuery.trim().toLowerCase();
+                    if (q) {
+                      const hay = `${skill.id} ${skill.description} ${skill.keywords.join(' ')}`.toLowerCase();
+                      if (!hay.includes(q)) return false;
+                    }
+                    return true;
+                  })
+                  .map((skill) => {
+                    const disabledSet = new Set(draft.skills.disabledSkillIds || []);
+                    const isChecked = draft.skills.enabled && !disabledSet.has(skill.id);
+                    const catMeta = SKILL_CATEGORY_META[skill.category];
+
+                    return (
+                      <label
+                        key={skill.id}
+                        className={`p-2.5 rounded-xl border text-xs space-y-1.5 cursor-pointer transition ${
+                          isChecked
+                            ? 'bg-slate-900/80 border-slate-700 hover:border-cyan-500/50'
+                            : 'bg-slate-950/60 border-slate-800/80 opacity-65'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              disabled={!draft.skills.enabled}
+                              onChange={() => {
+                                setDraft((prev) => {
+                                  const prevDisabled = prev.skills.disabledSkillIds || [];
+                                  const nextDisabled = prevDisabled.includes(skill.id)
+                                    ? prevDisabled.filter((id) => id !== skill.id)
+                                    : [...prevDisabled, skill.id];
+                                  return {
+                                    ...prev,
+                                    skills: {
+                                      ...prev.skills,
+                                      disabledSkillIds: nextDisabled,
+                                    },
+                                  };
+                                });
+                              }}
+                            />
+                            <span className="font-mono font-bold text-slate-100 truncate">
+                              {skill.id}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span
+                              className={`px-1.5 py-0.5 rounded border text-[9.5px] font-semibold ${catMeta.badgeCls}`}
+                            >
+                              {catMeta.label}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[9.5px] text-slate-300 font-mono">
+                              {skill.source === 'disk' ? 'Disk' : 'Built-in'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="text-[11px] text-slate-300 leading-snug line-clamp-2">
+                          {skill.description}
+                        </div>
+
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {skill.assignedAgents.map((aid) => {
+                            const ag = AGENTS_BY_ID[aid];
+                            return (
+                              <span
+                                key={aid}
+                                className="px-1.5 py-0.5 rounded bg-slate-800/90 border border-slate-700 text-[9.5px] text-cyan-200"
+                              >
+                                B{ag.stepNumber}. {ag.shortName.replace(/^\d+\.\s*/, '')}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </label>
+                    );
+                  })}
               </div>
             </div>
           )}

@@ -50,9 +50,10 @@ function formatViDateTime(ts: number | null): string {
 }
 
 function platformTextVi(platform: PipelineTask['targetPlatform']): string {
-  if (platform === 'android') return 'Android';
-  if (platform === 'windows') return 'Windows';
-  return 'Android & Windows';
+  if (platform === 'android') return 'Android (.apk)';
+  if (platform === 'windows') return 'Windows (.exe)';
+  if (platform === 'web') return 'Web (.zip / dist)';
+  return 'Đa nền tảng (Windows, Android & Web)';
 }
 
 export function buildTaskMarkdown(

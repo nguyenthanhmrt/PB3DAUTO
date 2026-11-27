@@ -1,11 +1,13 @@
 import React, { ComponentRef, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import {
+  ContactShadows,
   Environment,
   Html,
   Lightformer,
   OrbitControls,
   Sky,
+  Sparkles,
   Stars,
 } from '@react-three/drei';
 import * as THREE from 'three';
@@ -22,6 +24,10 @@ import {
   UiColorMode,
 } from '../types/agent';
 import { createDuskSkyTexture } from './architecturalTextures';
+import {
+  BuildingFloorLevel,
+  FloorPresetId,
+} from './BuildingFloors3D';
 import { AgentStation3D } from './AgentStation3D';
 import { ModernBuilding3D } from './ModernBuilding3D';
 import { OfficeFurniture3D } from './OfficeFurniture3D';
@@ -39,7 +45,10 @@ interface OfficeSceneProps {
   cameraTriggerNonce: number;
   activeTaskCount: number;
   queuedTaskCount: number;
+  activeSkillCount?: number;
+  accentColor?: string;
   show3DLabels?: boolean;
+  show3DWorkflowNetwork?: boolean;
   colorMode?: UiColorMode;
   buildingViewMode?: BuildingViewMode;
   roomLights?: Record<AgentId, boolean>;
@@ -49,6 +58,7 @@ interface OfficeSceneProps {
   onSelectAgent: (id: AgentId) => void;
   onClickRoom?: (id: AgentId) => void;
   onFocusAgent?: (id: AgentId) => void;
+  onSelectCameraPreset?: (id: CameraPresetId) => void;
   onFocusHub?: () => void;
   onFocusManager?: () => void;
   onToggleBuildingView?: () => void;
@@ -61,12 +71,18 @@ interface OfficeSceneProps {
 function CentralCommandCore({
   activeTaskCount,
   queuedTaskCount,
+  activeSkillCount = 51,
+  beamHeight = 4.7,
+  accentColor = '#00E5FF',
   show3DLabels = true,
   colorMode = 'dark',
   onClickHub,
 }: {
   activeTaskCount: number;
   queuedTaskCount: number;
+  activeSkillCount?: number;
+  beamHeight?: number;
+  accentColor?: string;
   show3DLabels?: boolean;
   colorMode?: UiColorMode;
   onClickHub?: () => void;
@@ -74,24 +90,34 @@ function CentralCommandCore({
   const ring1Ref = useRef<THREE.Mesh>(null);
   const ring2Ref = useRef<THREE.Mesh>(null);
   const ring3Ref = useRef<THREE.Mesh>(null);
+  const outerShellRef = useRef<THREE.Mesh>(null);
+  const orbitNodesRef = useRef<THREE.Group>(null);
   const crystalRef = useRef<THREE.Mesh>(null);
 
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
-    const speedBoost = activeTaskCount > 0 ? 1.8 : 0.7;
+    const speedBoost = activeTaskCount > 0 ? 1.85 : 0.75;
     if (ring1Ref.current) {
       ring1Ref.current.rotation.z = t * 0.55 * speedBoost;
     }
     if (ring2Ref.current) {
-      ring2Ref.current.rotation.x = Math.PI / 2 + Math.sin(t * 0.7) * 0.28;
-      ring2Ref.current.rotation.z = -t * 0.75 * speedBoost;
+      ring2Ref.current.rotation.x = Math.PI / 2 + Math.sin(t * 0.7) * 0.3;
+      ring2Ref.current.rotation.z = -t * 0.78 * speedBoost;
     }
     if (ring3Ref.current) {
-      ring3Ref.current.rotation.y = t * 0.9 * speedBoost;
-      ring3Ref.current.rotation.x = Math.cos(t * 0.6) * 0.35;
+      ring3Ref.current.rotation.y = t * 0.95 * speedBoost;
+      ring3Ref.current.rotation.x = Math.cos(t * 0.6) * 0.38;
+    }
+    if (orbitNodesRef.current) {
+      orbitNodesRef.current.rotation.y = -t * 1.15 * speedBoost;
+      orbitNodesRef.current.position.y = 2.25 + Math.sin(t * 1.8) * 0.1;
+    }
+    if (outerShellRef.current) {
+      outerShellRef.current.rotation.y = -t * 0.45;
+      outerShellRef.current.position.y = 2.25 + Math.sin(t * 2.1) * 0.14;
     }
     if (crystalRef.current) {
-      crystalRef.current.rotation.y = t * 0.8;
+      crystalRef.current.rotation.y = t * 0.95;
       crystalRef.current.position.y = 2.25 + Math.sin(t * 2.1) * 0.14;
     }
   });
@@ -114,60 +140,121 @@ function CentralCommandCore({
         document.body.style.cursor = 'auto';
       }}
     >
-      {/* Bệ trung tâm */}
-      <mesh position={[0, 0.12, 0]} receiveShadow>
-        <cylinderGeometry args={[2.1, 2.35, 0.24, 48]} />
+      {/* Bệ trung tâm 3 tầng đá cẩm thạch & vành titan phản chiếu */}
+      <mesh position={[0, 0.06, 0]} receiveShadow>
+        <cylinderGeometry args={[2.36, 2.44, 0.12, 48]} />
         <meshStandardMaterial
-          color={isLight ? '#E2E8F0' : '#162235'}
-          metalness={isLight ? 0.25 : 0.65}
-          roughness={isLight ? 0.45 : 0.3}
+          color={isLight ? '#F1F5F9' : '#0B1322'}
+          metalness={isLight ? 0.22 : 0.62}
+          roughness={isLight ? 0.45 : 0.32}
         />
       </mesh>
-      <mesh position={[0, 0.25, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[1.88, 2.1, 48]} />
+      <mesh position={[0, 0.17, 0]} receiveShadow>
+        <cylinderGeometry args={[2.04, 2.26, 0.22, 48]} />
+        <meshPhysicalMaterial
+          color={isLight ? '#E2E8F0' : '#162235'}
+          metalness={isLight ? 0.28 : 0.68}
+          roughness={isLight ? 0.35 : 0.24}
+          clearcoat={0.65}
+          clearcoatRoughness={0.14}
+        />
+      </mesh>
+      <mesh position={[0, 0.3, 0]} receiveShadow>
+        <cylinderGeometry args={[1.45, 1.68, 0.1, 48]} />
+        <meshStandardMaterial
+          color={isLight ? '#CBD5E1' : '#1E293B'}
+          metalness={0.75}
+          roughness={0.22}
+        />
+      </mesh>
+      <mesh position={[0, 0.285, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[1.78, 2.06, 48]} />
         <meshBasicMaterial
-          color={isLight ? '#0284C7' : '#00E5FF'}
+          color={accentColor}
           transparent
-          opacity={0.65}
+          opacity={0.78}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+      <mesh position={[0, 0.126, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[2.24, 2.36, 48]} />
+        <meshBasicMaterial
+          color={accentColor}
+          transparent
+          opacity={isLight ? 0.48 : 0.58}
           side={THREE.DoubleSide}
         />
       </mesh>
 
-      {/* Trụ ánh sáng dọc */}
-      <mesh position={[0, 2.5, 0]}>
-        <cylinderGeometry args={[0.35, 0.8, 4.7, 24, 1, true]} />
+      {/* Trụ ánh sáng lượng tử & hạt năng lượng lơ lửng xuyên thông giếng trời */}
+      <mesh position={[0, 0.28 + beamHeight / 2, 0]}>
+        <cylinderGeometry args={[0.42, 0.92, beamHeight, 24, 1, true]} />
         <meshBasicMaterial
-          color={isLight ? '#0EA5E9' : '#00E5FF'}
+          color={accentColor}
           transparent
           opacity={activeTaskCount > 0 ? 0.16 : 0.08}
           side={THREE.DoubleSide}
           depthWrite={false}
         />
       </mesh>
+      <Sparkles
+        count={activeTaskCount > 0 ? 28 : 16}
+        scale={[1.8, 3.2, 1.8]}
+        position={[0, 2.05, 0]}
+        size={activeTaskCount > 0 ? 2.4 : 1.7}
+        speed={activeTaskCount > 0 ? 0.65 : 0.3}
+        color={accentColor}
+      />
 
-      {/* 3 Vòng dữ liệu đồng tâm */}
-      <mesh ref={ring1Ref} position={[0, 0.34, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[1.5, 0.035, 12, 64]} />
-        <meshBasicMaterial color={isLight ? '#0284C7' : '#38BDF8'} transparent opacity={0.8} />
+      {/* 3 Vòng Gyroscope titan + năng lượng đồng tâm */}
+      <mesh ref={ring1Ref} position={[0, 0.39, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[1.52, 0.036, 12, 64]} />
+        <meshBasicMaterial color={accentColor} transparent opacity={0.86} />
       </mesh>
-      <mesh ref={ring2Ref} position={[0, 1.45, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[1.15, 0.025, 10, 48]} />
-        <meshBasicMaterial color="#00C853" transparent opacity={0.72} />
+      <mesh ref={ring2Ref} position={[0, 1.48, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[1.18, 0.026, 10, 48]} />
+        <meshBasicMaterial color="#00C853" transparent opacity={0.76} />
       </mesh>
       <mesh ref={ring3Ref} position={[0, 2.25, 0]}>
-        <torusGeometry args={[0.85, 0.02, 10, 48]} />
-        <meshBasicMaterial color="#C026D3" transparent opacity={0.72} />
+        <torusGeometry args={[0.88, 0.022, 10, 48]} />
+        <meshBasicMaterial color="#C026D3" transparent opacity={0.76} />
       </mesh>
 
-      {/* Lõi tinh thể trung tâm */}
+      {/* 3 Vệ tinh nút dữ liệu quay quanh lõi */}
+      <group ref={orbitNodesRef} position={[0, 2.25, 0]}>
+        {[0, (Math.PI * 2) / 3, (Math.PI * 4) / 3].map((ang, idx) => (
+          <mesh
+            key={idx}
+            position={[Math.cos(ang) * 0.96, 0, Math.sin(ang) * 0.96]}
+          >
+            <sphereGeometry args={[0.065, 12, 12]} />
+            <meshBasicMaterial color={idx === 1 ? '#34D399' : idx === 2 ? '#F472B6' : accentColor} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Lõi tinh thể kép (Plasma bên trong + Vỏ kính geodesic bên ngoài) */}
       <mesh ref={crystalRef} position={[0, 2.25, 0]}>
-        <octahedronGeometry args={[0.4, 0]} />
+        <icosahedronGeometry args={[0.3, 0]} />
         <meshStandardMaterial
-          color="#22D3EE"
-          emissive="#00B8D4"
-          emissiveIntensity={activeTaskCount > 0 ? 1.1 : 0.55}
+          color={accentColor}
+          emissive={accentColor}
+          emissiveIntensity={activeTaskCount > 0 ? 1.45 : 0.78}
           metalness={0.35}
-          roughness={0.2}
+          roughness={0.18}
+        />
+      </mesh>
+      <mesh ref={outerShellRef} position={[0, 2.25, 0]}>
+        <octahedronGeometry args={[0.48, 0]} />
+        <meshPhysicalMaterial
+          color={accentColor}
+          transparent
+          opacity={0.34}
+          roughness={0.05}
+          metalness={0.2}
+          clearcoat={1}
+          envMapIntensity={2.0}
+          wireframe={false}
         />
       </mesh>
 
@@ -188,7 +275,7 @@ function CentralCommandCore({
                 : 'rgba(8, 15, 28, 0.65)',
               border: isLight
                 ? '1px solid rgba(14, 116, 144, 0.4)'
-                : '1px solid rgba(34, 211, 238, 0.45)',
+                : `1px solid ${accentColor}77`,
             }}
           >
             <div
@@ -213,6 +300,13 @@ function CentralCommandCore({
                 style={{ color: isLight ? '#B45309' : '#FCD34D' }}
               >
                 Hàng đợi: {queuedTaskCount}
+              </span>
+              <span style={{ opacity: 0.5 }}>|</span>
+              <span
+                className="font-semibold"
+                style={{ color: isLight ? '#6D28D9' : '#C4B5FD' }}
+              >
+                {activeSkillCount} Skills
               </span>
             </div>
           </div>
@@ -258,10 +352,10 @@ function CameraController({
     () => ({
       satPos: new THREE.Vector3(6, 96, 26),
       satTarget: new THREE.Vector3(0, 0, -1),
-      hoverPos: new THREE.Vector3(16, 36, 24),
-      hoverTarget: new THREE.Vector3(0, 2.2, -1),
-      landPos: new THREE.Vector3(0, 31, 13.5),
-      landTarget: new THREE.Vector3(0, 0.2, -0.6),
+      hoverPos: new THREE.Vector3(24, 38, 32),
+      hoverTarget: new THREE.Vector3(0, 7.2, 0),
+      landPos: new THREE.Vector3(27.5, 21.5, 34.0),
+      landTarget: new THREE.Vector3(0, 7.8, 0),
       scratchPos: new THREE.Vector3(),
       scratchTarget: new THREE.Vector3(),
     }),
@@ -343,7 +437,7 @@ function CameraController({
       } else {
         if (!diveStateRef.current.revealed) {
           diveStateRef.current.revealed = true;
-          onDiveBuildingModeRef.current?.('cutaway');
+          onDiveBuildingModeRef.current?.('building');
         }
         const u = Math.min(1, (t - 1.85) / 1.6);
         const ease = 1 - Math.pow(1 - u, 3);
@@ -464,7 +558,10 @@ export const OfficeScene: React.FC<OfficeSceneProps> = ({
   cameraTriggerNonce,
   activeTaskCount,
   queuedTaskCount,
+  activeSkillCount = 51,
+  accentColor = '#00E5FF',
   show3DLabels = true,
+  show3DWorkflowNetwork = true,
   colorMode = 'dark',
   buildingViewMode = 'cutaway',
   roomLights,
@@ -474,6 +571,7 @@ export const OfficeScene: React.FC<OfficeSceneProps> = ({
   onSelectAgent,
   onClickRoom,
   onFocusAgent,
+  onSelectCameraPreset,
   onFocusHub,
   onFocusManager,
   onToggleBuildingView,
@@ -484,7 +582,34 @@ export const OfficeScene: React.FC<OfficeSceneProps> = ({
 }) => {
   const isLight = colorMode === 'light';
   const bgHex = isLight ? '#DDEAF6' : '#060D1A';
-  const managerPosRef = useRef<THREE.Vector3>(new THREE.Vector3(-4.35, 0, 2.52));
+  const managerPosRef = useRef<THREE.Vector3>(new THREE.Vector3(-5.0, 0, 2.8));
+
+  const visibleMaxFloor: 1 | 2 | 3 | 4 | 5 =
+    buildingViewMode === 'cutaway' || cameraPreset === 'floor1'
+      ? 1
+      : cameraPreset === 'floor2'
+        ? 2
+        : cameraPreset === 'floor3'
+          ? 3
+          : cameraPreset === 'floor4'
+            ? 4
+            : 5;
+
+  const isPublishBusy =
+    ['thinking', 'working', 'handoff'].includes(agentStatuses?.ReviewAgent?.state) ||
+    ['thinking', 'working', 'handoff'].includes(agentStatuses?.GitHubAgent?.state);
+
+  const activeFloorHighlight: BuildingFloorLevel | null = isPublishBusy
+    ? 4
+    : selectedTask?.targetPlatform === 'android'
+      ? 1
+      : selectedTask?.targetPlatform === 'windows'
+        ? 2
+        : selectedTask?.targetPlatform === 'web'
+          ? 3
+          : null;
+
+  const coreBeamHeight = visibleMaxFloor >= 4 ? 15.8 : visibleMaxFloor * 3.9;
 
   return (
     <Canvas
@@ -508,8 +633,8 @@ export const OfficeScene: React.FC<OfficeSceneProps> = ({
         <Sky
           distance={450000}
           sunPosition={[62, 34, 42]}
-          turbidity={4.2}
-          rayleigh={1.35}
+          turbidity={3.8}
+          rayleigh={1.25}
           mieCoefficient={0.0045}
           mieDirectionalG={0.82}
         />
@@ -519,14 +644,34 @@ export const OfficeScene: React.FC<OfficeSceneProps> = ({
           <Stars
             radius={160}
             depth={50}
-            count={800}
-            factor={2.0}
-            saturation={0.2}
+            count={950}
+            factor={2.2}
+            saturation={0.25}
             fade
-            speed={0.15}
+            speed={0.14}
+          />
+          <Sparkles
+            count={36}
+            scale={[34, 18, 30]}
+            position={[0, 10, -4]}
+            size={2.1}
+            speed={0.22}
+            opacity={0.45}
+            color="#BAE6FD"
           />
         </>
       )}
+
+      {/* Bóng tiếp xúc sàn kiến trúc giúp nội thất & khối đế bám đất sắc nét */}
+      <ContactShadows
+        position={[0, 0.006, 0]}
+        opacity={isLight ? 0.36 : 0.52}
+        scale={34}
+        blur={1.9}
+        far={6}
+        resolution={512}
+        frames={1}
+      />
 
       {/* Phản xạ IBL HDR ngoại tuyến giúp kính & kim loại phản chiếu bầu trời thật */}
       <Environment key={colorMode} resolution={256} frames={1}>
@@ -616,9 +761,14 @@ export const OfficeScene: React.FC<OfficeSceneProps> = ({
 
       <ModernBuilding3D
         viewMode={buildingViewMode}
+        visibleMaxFloor={visibleMaxFloor}
+        activeFloorHighlight={activeFloorHighlight}
         show3DLabels={show3DLabels}
         colorMode={colorMode}
         onClickFacade={onToggleBuildingView}
+        onSelectFloor={(floorPreset: FloorPresetId) =>
+          onSelectCameraPreset?.(floorPreset)
+        }
       />
       <OfficeRooms3D
         show3DLabels={show3DLabels}
@@ -635,6 +785,9 @@ export const OfficeScene: React.FC<OfficeSceneProps> = ({
       <CentralCommandCore
         activeTaskCount={activeTaskCount}
         queuedTaskCount={queuedTaskCount}
+        activeSkillCount={activeSkillCount}
+        beamHeight={coreBeamHeight}
+        accentColor={accentColor}
         show3DLabels={show3DLabels}
         colorMode={colorMode}
         onClickHub={onFocusHub}
@@ -666,13 +819,15 @@ export const OfficeScene: React.FC<OfficeSceneProps> = ({
         onStatusChange={onManagerStatusChange}
       />
 
-      <WorkflowNetwork3D
-        agentStatuses={agentStatuses}
-        handoffPackets={handoffPackets}
-        selectedTask={selectedTask}
-        show3DLabels={show3DLabels}
-        colorMode={colorMode}
-      />
+      {show3DWorkflowNetwork && (
+        <WorkflowNetwork3D
+          agentStatuses={agentStatuses}
+          handoffPackets={handoffPackets}
+          selectedTask={selectedTask}
+          show3DLabels={show3DLabels}
+          colorMode={colorMode}
+        />
+      )}
 
       <CameraController
         presetId={cameraPreset}

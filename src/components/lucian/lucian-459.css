@@ -1,0 +1,281 @@
+/* Lucian UX/UI Prompt #459 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#459 */
+.u459 {
+  position: relative;
+  display: inline-flex;
+  justify-content: center;
+  max-width: calc(100vw - 16px);
+}
+
+.u459-at {
+  display: flex;
+  justify-content: center;
+  transition: transform 0.55s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.u459-at.is-drag {
+  transition: none;
+}
+
+.u459-i {
+  position: relative;
+  width: 244px;
+  height: 36px;
+  max-width: calc(100vw - 16px);
+  border-radius: 18px;
+  overflow: hidden;
+  background: #060911;
+  color: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 14px 30px -12px rgba(0, 0, 0, 0.65);
+  transition:
+    width 0.58s cubic-bezier(0.3, 1.32, 0.5, 1),
+    height 0.58s cubic-bezier(0.3, 1.32, 0.5, 1),
+    border-radius 0.58s cubic-bezier(0.3, 1.2, 0.5, 1),
+    transform 0.45s cubic-bezier(0.34, 1.6, 0.5, 1);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.u459-i.is-open {
+  width: min(344px, calc(100vw - 16px));
+  height: 92px;
+  border-radius: 28px;
+}
+
+.u459-i.is-press {
+  transform: scale(0.965);
+  transition-duration: 0.58s, 0.58s, 0.58s, 0.12s;
+}
+
+.u459-tap {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.u459 .u459-tap:focus-visible {
+  outline: none;
+}
+
+.u459-i:has(.u459-tap:focus-visible) {
+  outline: 2px solid var(--ux-accent);
+  outline-offset: 3px;
+}
+
+.u459-v {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  opacity: 0;
+  visibility: hidden;
+  filter: blur(6px);
+  transform: scale(0.94);
+  pointer-events: none;
+  transition:
+    opacity 0.16s var(--ux-ease),
+    filter 0.16s var(--ux-ease),
+    transform 0.3s var(--ux-ease),
+    visibility 0s linear 0.16s;
+}
+
+.u459-v.is-on {
+  opacity: 1;
+  visibility: visible;
+  filter: none;
+  transform: none;
+  transition:
+    opacity 0.28s var(--ux-ease) 0.1s,
+    filter 0.28s var(--ux-ease) 0.1s,
+    transform 0.48s cubic-bezier(0.3, 1.4, 0.5, 1) 0.08s,
+    visibility 0s;
+}
+
+.u459-v button {
+  pointer-events: auto;
+}
+
+.u459-cp {
+  padding: 0 12px 0 9px;
+}
+
+.u459-xp {
+  padding: 0 14px;
+}
+
+.u459-ring {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  transform: rotate(-90deg);
+}
+
+.u459-ring circle {
+  fill: none;
+  stroke-width: 2.6;
+}
+
+.u459-ring circle:first-child {
+  stroke: rgba(56, 189, 248, 0.25);
+}
+
+.u459-ring .fg {
+  stroke: #22d3ee;
+  stroke-linecap: round;
+  stroke-dasharray: 56.55;
+  transition: stroke-dashoffset 0.6s linear;
+}
+
+.u459-art {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: radial-gradient(circle at 70% 30%, #ffe6a8 0 13%, rgba(255, 230, 168, 0) 15%),
+    linear-gradient(160deg, #22d3ee, #6366f1 60%, #a855f7);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.u459-art.is-lg {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+.u459-eq {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 15px;
+}
+
+.u459-eq i {
+  width: 3px;
+  height: 15px;
+  border-radius: 2px;
+  background: #38bdf8;
+  transform-origin: 50% 50%;
+  animation: u459-eq 0.9s ease-in-out infinite alternate;
+}
+
+.u459-eq i:nth-child(2) {
+  animation-duration: 0.62s;
+  animation-delay: -0.3s;
+}
+
+.u459-eq i:nth-child(3) {
+  animation-duration: 0.78s;
+  animation-delay: -0.5s;
+}
+
+.u459-eq i:nth-child(4) {
+  animation-duration: 0.55s;
+  animation-delay: -0.1s;
+}
+
+@keyframes u459-eq {
+  0% {
+    transform: scaleY(0.25);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+.u459-i.is-paused .u459-eq i {
+  animation-play-state: paused;
+}
+
+.u459-bs {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.u459-cb {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  transition:
+    transform 0.35s cubic-bezier(0.34, 1.6, 0.5, 1),
+    filter 0.15s;
+}
+
+.u459-cb:hover {
+  filter: brightness(1.15);
+}
+
+.u459-cb:active {
+  transform: scale(0.92);
+}
+
+.u459-cb.is-cyn {
+  background: rgba(34, 211, 238, 0.22);
+  color: #67e8f9;
+}
+
+.u459-cb.is-gry {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.u459-cb.is-grn {
+  background: #10b981;
+  color: #062217;
+}
+
+.u459-cb.is-org {
+  background: rgba(251, 191, 36, 0.22);
+  color: #fde68a;
+}
+
+.u459-dot {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex: none;
+}
+
+.u459-dot button {
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.3);
+  transition:
+    width 0.3s,
+    background-color 0.3s;
+}
+
+.u459-dot button.is-cur {
+  width: 14px;
+  background: #22d3ee;
+}
+
+.u459-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

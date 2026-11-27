@@ -70,38 +70,62 @@ export function createOfficeFloorTexture(isLight: boolean): THREE.Texture {
   const [canvas, ctx] = makeCanvas(size, size);
   if (ctx) {
     const rng = { seed: isLight ? 4109 : 8191 };
-    ctx.fillStyle = isLight ? '#DCE5F1' : '#131C2B';
+    ctx.fillStyle = isLight ? '#E2EAF4' : '#0E1726';
     ctx.fillRect(0, 0, size, size);
 
     const tile = 128;
     for (let y = 0; y < size; y += tile) {
       for (let x = 0; x < size; x += tile) {
-        const shade = Math.round((nextRand(rng) - 0.5) * 12);
-        const baseR = (isLight ? 218 : 20) + shade;
-        const baseG = (isLight ? 227 : 29) + shade;
-        const baseB = (isLight ? 238 : 45) + shade;
-        ctx.fillStyle = `rgb(${baseR}, ${baseG}, ${baseB})`;
+        const shade = Math.round((nextRand(rng) - 0.5) * 14);
+        const baseR = (isLight ? 228 : 18) + shade;
+        const baseG = (isLight ? 235 : 28) + shade;
+        const baseB = (isLight ? 245 : 44) + shade;
+        const tGrad = ctx.createLinearGradient(x, y, x + tile, y + tile);
+        tGrad.addColorStop(0, `rgb(${baseR + 5}, ${baseG + 5}, ${baseB + 6})`);
+        tGrad.addColorStop(1, `rgb(${baseR - 4}, ${baseG - 4}, ${baseB - 3})`);
+        ctx.fillStyle = tGrad;
         ctx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
+
+        // Subtle stone/marble mineral vein per slab
+        ctx.strokeStyle = isLight ? 'rgba(255, 255, 255, 0.34)' : 'rgba(148, 163, 184, 0.08)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        const vx0 = x + 10 + nextRand(rng) * 35;
+        const vy0 = y + 12 + nextRand(rng) * 28;
+        ctx.moveTo(vx0, vy0);
+        ctx.quadraticCurveTo(
+          x + tile * 0.52,
+          y + tile * (0.28 + nextRand(rng) * 0.45),
+          x + tile - 10,
+          y + tile - 12 - nextRand(rng) * 26,
+        );
+        ctx.stroke();
+
+        // Crisp chamfer top/left highlight
+        ctx.fillStyle = isLight ? 'rgba(255,255,255,0.45)' : 'rgba(125,211,252,0.09)';
+        ctx.fillRect(x + 2, y + 2, tile - 4, 1.5);
+        ctx.fillRect(x + 2, y + 2, 1.5, tile - 4);
       }
     }
 
-    // Hạt đá Terrazzo siêu mịn
-    for (let i = 0; i < 2400; i += 1) {
+    // Ultra-fine Terrazzo aggregate specs
+    for (let i = 0; i < 2800; i += 1) {
       const fx = nextRand(rng) * size;
       const fy = nextRand(rng) * size;
-      const r = 0.6 + nextRand(rng) * 1.4;
-      const bright = nextRand(rng) > 0.5;
+      const r = 0.6 + nextRand(rng) * 1.5;
+      const bright = nextRand(rng) > 0.48;
       ctx.fillStyle = isLight
         ? bright
-          ? 'rgba(255,255,255,0.45)'
-          : 'rgba(148,163,184,0.32)'
+          ? 'rgba(255,255,255,0.52)'
+          : 'rgba(148,163,184,0.28)'
         : bright
-          ? 'rgba(148,163,184,0.14)'
-          : 'rgba(6,11,22,0.45)';
+          ? 'rgba(186,230,253,0.12)'
+          : 'rgba(6,11,22,0.5)';
       ctx.fillRect(fx, fy, r, r);
     }
 
-    ctx.strokeStyle = isLight ? 'rgba(148, 163, 184, 0.35)' : 'rgba(56, 189, 248, 0.14)';
+    // Recessed titanium/champagne metal grout inlays
+    ctx.strokeStyle = isLight ? 'rgba(148, 163, 184, 0.42)' : 'rgba(56, 189, 248, 0.22)';
     ctx.lineWidth = 2;
     for (let i = 0; i <= size; i += tile) {
       ctx.beginPath();
@@ -130,11 +154,10 @@ function buildFacadeTextures(isLight: boolean): {
   const rng = { seed: isLight ? 1927 : 7413 };
 
   if (ctxC && ctxR && ctxE) {
-    // Khung nhôm định hình & nền tối
-    ctxC.fillStyle = isLight ? '#7B8A9C' : '#1E293B';
+    ctxC.fillStyle = isLight ? '#64748B' : '#111C2D';
     ctxC.fillRect(0, 0, size, size);
 
-    ctxR.fillStyle = '#7C7C7C'; // Khung nhôm nhám trung bình (~0.48)
+    ctxR.fillStyle = '#757575';
     ctxR.fillRect(0, 0, size, size);
 
     ctxE.fillStyle = '#000000';
@@ -147,15 +170,15 @@ function buildFacadeTextures(isLight: boolean): {
 
     for (let row = 0; row < rows; row += 1) {
       const y0 = row * cellH;
-      // Dải spandrel bê tông/nhôm giữa các tầng
-      const spandrelH = 26;
-      ctxC.fillStyle = isLight ? '#536273' : '#131D2D';
+      const spandrelH = 24;
+      ctxC.fillStyle = isLight ? '#475569' : '#0E1726';
       ctxC.fillRect(0, y0, size, spandrelH);
-      ctxC.fillStyle = isLight ? '#94A3B8' : '#334155';
-      ctxC.fillRect(0, y0, size, 3);
+      ctxC.fillStyle = isLight ? '#CBD5E1' : '#38BDF8';
+      ctxC.fillRect(0, y0, size, 2);
+      ctxC.fillStyle = isLight ? '#94A3B8' : '#1E293B';
       ctxC.fillRect(0, y0 + spandrelH - 3, size, 3);
 
-      ctxR.fillStyle = '#6A6A6A';
+      ctxR.fillStyle = '#626262';
       ctxR.fillRect(0, y0, size, spandrelH);
 
       for (let col = 0; col < cols; col += 1) {
@@ -167,76 +190,69 @@ function buildFacadeTextures(isLight: boolean): {
         const winH = cellH - spandrelH - 7;
 
         const litRoll = nextRand(rng);
-        const isLit = isLight ? litRoll > 0.65 : litRoll > 0.38;
-        const isWarm = nextRand(rng) > 0.42;
+        const isLit = isLight ? litRoll > 0.6 : litRoll > 0.32;
+        const isWarm = nextRand(rng) > 0.4;
 
-        // Kính mặt đứng có độ sâu & phản chiếu bầu trời tự nhiên
         const grad = ctxC.createLinearGradient(winX, winY, winX + winW, winY + winH);
         if (isLight) {
-          grad.addColorStop(0, isLit ? '#8FBCE0' : '#4E769E');
-          grad.addColorStop(0.55, isLit ? '#6C9CC7' : '#2E4E6E');
-          grad.addColorStop(1, '#203854');
+          grad.addColorStop(0, isLit ? '#BAE6FD' : '#6495C2');
+          grad.addColorStop(0.5, isLit ? '#7DD3FC' : '#38628A');
+          grad.addColorStop(1, '#1E3A5F');
+        } else if (isLit) {
+          grad.addColorStop(0, isWarm ? '#9A7B4F' : '#3E7299');
+          grad.addColorStop(0.55, isWarm ? '#634E34' : '#254C6E');
+          grad.addColorStop(1, '#0F1F35');
         } else {
-          if (isLit) {
-            grad.addColorStop(0, isWarm ? '#7A6444' : '#3B668A');
-            grad.addColorStop(0.5, isWarm ? '#5A4832' : '#264664');
-            grad.addColorStop(1, '#122238');
-          } else {
-            grad.addColorStop(0, '#1D3352');
-            grad.addColorStop(0.55, '#11223A');
-            grad.addColorStop(1, '#091322');
-          }
+          grad.addColorStop(0, '#1D3759');
+          grad.addColorStop(0.55, '#10213A');
+          grad.addColorStop(1, '#08111F');
         }
         ctxC.fillStyle = grad;
         ctxC.fillRect(winX, winY, winW, winH);
 
-        // Vệt phản xạ bầu trời chéo qua ô kính
-        ctxC.fillStyle = isLight
-          ? 'rgba(255, 255, 255, 0.14)'
-          : 'rgba(186, 230, 253, 0.08)';
+        // Specular diagonal sky reflection sheen
+        ctxC.fillStyle = isLight ? 'rgba(255, 255, 255, 0.22)' : 'rgba(186, 230, 253, 0.12)';
         ctxC.beginPath();
         ctxC.moveTo(winX, winY);
-        ctxC.lineTo(winX + winW * 0.55, winY);
-        ctxC.lineTo(winX, winY + winH * 0.65);
+        ctxC.lineTo(winX + winW * 0.62, winY);
+        ctxC.lineTo(winX, winY + winH * 0.68);
         ctxC.closePath();
         ctxC.fill();
 
-        // Đường rèm / nội thất bên trong văn phòng
-        if (nextRand(rng) > 0.48) {
-          const blindH = winH * (0.18 + nextRand(rng) * 0.25);
-          ctxC.fillStyle = 'rgba(10, 18, 30, 0.28)';
+        // Architectural blinds & office depth silhouettes
+        if (nextRand(rng) > 0.45) {
+          const blindH = winH * (0.16 + nextRand(rng) * 0.24);
+          ctxC.fillStyle = 'rgba(8, 15, 28, 0.3)';
           ctxC.fillRect(winX, winY, winW, blindH);
         }
 
-        // Độ nhám bề mặt kính cực mịn (~0.09)
-        ctxR.fillStyle = '#171717';
+        // Ultra-smooth curtain glass roughness (~0.08)
+        ctxR.fillStyle = '#141414';
         ctxR.fillRect(winX, winY, winW, winH);
 
-        // Phát sáng nội thất cửa sổ (emissive map)
         if (isLit) {
-          const strength = isLight ? 0.16 : 0.45 + nextRand(rng) * 0.45;
+          const strength = isLight ? 0.18 : 0.48 + nextRand(rng) * 0.46;
           const eGrad = ctxE.createLinearGradient(winX, winY, winX, winY + winH);
           if (isWarm) {
-            eGrad.addColorStop(0, `rgba(253, 224, 138, ${(strength * 0.9).toFixed(2)})`);
-            eGrad.addColorStop(0.5, `rgba(245, 179, 66, ${(strength * 0.65).toFixed(2)})`);
-            eGrad.addColorStop(1, `rgba(120, 82, 32, ${(strength * 0.25).toFixed(2)})`);
+            eGrad.addColorStop(0, `rgba(254, 240, 138, ${Math.min(0.95, strength).toFixed(2)})`);
+            eGrad.addColorStop(0.5, `rgba(245, 179, 66, ${(strength * 0.68).toFixed(2)})`);
+            eGrad.addColorStop(1, `rgba(120, 82, 32, ${(strength * 0.26).toFixed(2)})`);
           } else {
-            eGrad.addColorStop(0, `rgba(186, 230, 253, ${(strength * 0.85).toFixed(2)})`);
-            eGrad.addColorStop(0.5, `rgba(96, 165, 250, ${(strength * 0.52).toFixed(2)})`);
-            eGrad.addColorStop(1, `rgba(30, 58, 95, ${(strength * 0.2).toFixed(2)})`);
+            eGrad.addColorStop(0, `rgba(186, 230, 253, ${Math.min(0.92, strength * 0.9).toFixed(2)})`);
+            eGrad.addColorStop(0.5, `rgba(56, 189, 248, ${(strength * 0.56).toFixed(2)})`);
+            eGrad.addColorStop(1, `rgba(30, 58, 95, ${(strength * 0.22).toFixed(2)})`);
           }
           ctxE.fillStyle = eGrad;
           ctxE.fillRect(winX, winY + 3, winW, winH - 5);
 
-          // Trần đèn LED văn phòng hắt bên trong ô kính
+          // Recessed interior linear LED cove
           ctxE.fillStyle = isWarm
-            ? `rgba(255, 244, 214, ${Math.min(0.95, strength + 0.15).toFixed(2)})`
-            : `rgba(224, 242, 254, ${Math.min(0.95, strength + 0.12).toFixed(2)})`;
-          ctxE.fillRect(winX + 4, winY + 4, winW - 8, 5);
+            ? `rgba(255, 247, 222, ${Math.min(0.98, strength + 0.18).toFixed(2)})`
+            : `rgba(224, 242, 254, ${Math.min(0.98, strength + 0.16).toFixed(2)})`;
+          ctxE.fillRect(winX + 3, winY + 3, winW - 6, 5);
         }
 
-        // Khung đố nhôm sáng nhẹ dọc 2 mép
-        ctxC.fillStyle = isLight ? 'rgba(255,255,255,0.22)' : 'rgba(148,163,184,0.2)';
+        ctxC.fillStyle = isLight ? 'rgba(255,255,255,0.28)' : 'rgba(148,163,184,0.24)';
         ctxC.fillRect(x0 + 1, y0, 2, cellH);
       }
     }
@@ -508,14 +524,23 @@ export function createDuskSkyTexture(): THREE.Texture {
   const [cSky, ctx] = makeCanvas(512, 256);
   if (ctx) {
     const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0.0, '#040914');
-    grad.addColorStop(0.32, '#0B1730');
-    grad.addColorStop(0.5, '#193258');
-    grad.addColorStop(0.58, '#2C3759');
-    grad.addColorStop(0.64, '#3D2E46');
-    grad.addColorStop(0.75, '#111C2E');
-    grad.addColorStop(1.0, '#050A14');
+    grad.addColorStop(0.0, '#030712');
+    grad.addColorStop(0.28, '#0A1633');
+    grad.addColorStop(0.46, '#173464');
+    grad.addColorStop(0.55, '#2E3B6B');
+    grad.addColorStop(0.61, '#583A5E');
+    grad.addColorStop(0.66, '#7C4B4E');
+    grad.addColorStop(0.74, '#132038');
+    grad.addColorStop(1.0, '#040914');
     ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 256);
+
+    // Subtle warm sunset glow arc near the western horizon
+    const sunGlow = ctx.createRadialGradient(360, 156, 8, 360, 156, 175);
+    sunGlow.addColorStop(0, 'rgba(251, 191, 36, 0.28)');
+    sunGlow.addColorStop(0.45, 'rgba(244, 114, 182, 0.12)');
+    sunGlow.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = sunGlow;
     ctx.fillRect(0, 0, 512, 256);
   }
   return finalizeTexture(cSky, { srgb: true, clamp: true });

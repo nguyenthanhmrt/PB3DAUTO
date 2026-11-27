@@ -5,128 +5,8 @@ import * as THREE from 'three';
 import { AGENTS_LIST } from '../agents/departmentConfig';
 import { AgentId, AgentRuntimeStatus, UiColorMode } from '../types/agent';
 import { createOfficeFloorTexture } from './architecturalTextures';
+import { OFFICE_ROOM_SPECS, OfficeRoomSpec } from './officeLayout';
 import { createMonitorScreenTexture } from './officeTextures';
-
-interface RoomSpec {
-  agentId: AgentId;
-  roomLabel: string;
-  titleVi: string;
-  color: string;
-  xMin: number;
-  xMax: number;
-  zMin: number;
-  zMax: number;
-  doorSide: 'east' | 'west' | 'south' | 'north';
-  doorCenter: number;
-  doorWidth: number;
-}
-
-const ROOM_SPECS: RoomSpec[] = [
-  {
-    agentId: 'IdeaAgent',
-    roomLabel: 'PHÒNG 01',
-    titleVi: 'Ý Tưởng',
-    color: '#00E5FF',
-    xMin: -11.4,
-    xMax: -5.4,
-    zMin: 0.9,
-    zMax: 5.9,
-    doorSide: 'east',
-    doorCenter: 2.52,
-    doorWidth: 2.2,
-  },
-  {
-    agentId: 'EditorAgent',
-    roomLabel: 'PHÒNG 02',
-    titleVi: 'Biên Tập',
-    color: '#FFB300',
-    xMin: -11.4,
-    xMax: -5.4,
-    zMin: -5.9,
-    zMax: -0.9,
-    doorSide: 'east',
-    doorCenter: -2.52,
-    doorWidth: 2.2,
-  },
-  {
-    agentId: 'CoderAgent',
-    roomLabel: 'PHÒNG 03',
-    titleVi: 'Kiến Trúc Lõi',
-    color: '#2979FF',
-    xMin: -5.2,
-    xMax: -0.3,
-    zMin: -9.6,
-    zMax: -4.9,
-    doorSide: 'south',
-    doorCenter: -2.2,
-    doorWidth: 2.2,
-  },
-  {
-    agentId: 'UiAgent',
-    roomLabel: 'PHÒNG 04',
-    titleVi: 'Giao Diện',
-    color: '#E040FB',
-    xMin: 0.3,
-    xMax: 5.2,
-    zMin: -9.6,
-    zMax: -4.9,
-    doorSide: 'south',
-    doorCenter: 2.2,
-    doorWidth: 2.2,
-  },
-  {
-    agentId: 'IntegratorAgent',
-    roomLabel: 'PHÒNG 05',
-    titleVi: 'Hợp Nhất',
-    color: '#00E676',
-    xMin: 5.4,
-    xMax: 11.4,
-    zMin: -5.9,
-    zMax: -0.9,
-    doorSide: 'west',
-    doorCenter: -2.52,
-    doorWidth: 2.2,
-  },
-  {
-    agentId: 'AntigravityAgent',
-    roomLabel: 'PHÒNG 06',
-    titleVi: 'Antigravity Auto-Code',
-    color: '#A78BFA',
-    xMin: 5.4,
-    xMax: 11.4,
-    zMin: 0.9,
-    zMax: 5.9,
-    doorSide: 'west',
-    doorCenter: 2.52,
-    doorWidth: 2.2,
-  },
-  {
-    agentId: 'QaAgent',
-    roomLabel: 'PHÒNG 07',
-    titleVi: 'Kiểm Thử QA',
-    color: '#FF5252',
-    xMin: 0.3,
-    xMax: 5.2,
-    zMin: 4.9,
-    zMax: 9.4,
-    doorSide: 'north',
-    doorCenter: 2.2,
-    doorWidth: 2.2,
-  },
-  {
-    agentId: 'GitHubAgent',
-    roomLabel: 'PHÒNG 08',
-    titleVi: 'Phát Hành GitHub',
-    color: '#ECEFF1',
-    xMin: -5.2,
-    xMax: -0.3,
-    zMin: 4.9,
-    zMax: 9.4,
-    doorSide: 'north',
-    doorCenter: -2.2,
-    doorWidth: 2.2,
-  },
-];
 
 const WALL_HEIGHT = 2.45;
 const LOW_SOUTH_HEIGHT = 0.72;
@@ -135,17 +15,21 @@ const WALL_THICKNESS = 0.08;
 function PottedPlant({ position }: { position: [number, number, number] }) {
   return (
     <group position={position}>
-      <mesh position={[0, 0.2, 0]} castShadow>
-        <cylinderGeometry args={[0.18, 0.14, 0.4, 14]} />
-        <meshStandardMaterial color="#334155" roughness={0.6} />
+      <mesh position={[0, 0.2, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.19, 0.14, 0.4, 16]} />
+        <meshStandardMaterial color="#CBD5E1" metalness={0.18} roughness={0.42} />
+      </mesh>
+      <mesh position={[0, 0.39, 0]}>
+        <torusGeometry args={[0.185, 0.014, 8, 18]} />
+        <meshStandardMaterial color="#475569" metalness={0.55} />
       </mesh>
       <mesh position={[0, 0.56, 0]} castShadow>
-        <dodecahedronGeometry args={[0.25, 0]} />
-        <meshStandardMaterial color="#10B981" roughness={0.75} />
+        <dodecahedronGeometry args={[0.25, 1]} />
+        <meshStandardMaterial color="#059669" roughness={0.72} />
       </mesh>
-      <mesh position={[0.1, 0.72, 0.06]} castShadow>
-        <dodecahedronGeometry args={[0.16, 0]} />
-        <meshStandardMaterial color="#34D399" roughness={0.7} />
+      <mesh position={[0.11, 0.73, 0.06]} castShadow>
+        <dodecahedronGeometry args={[0.16, 1]} />
+        <meshStandardMaterial color="#34D399" roughness={0.68} />
       </mesh>
     </group>
   );
@@ -202,6 +86,31 @@ function GlassWallSegment({
           envMapIntensity={1.45}
         />
       </mesh>
+      {/* Dải kính mờ riêng tư kiến trúc (y = 0.95..1.3) */}
+      {height > 1.5 && (
+        <mesh position={[0, 1.12, 0]}>
+          <boxGeometry args={[0.046, 0.3, Math.max(0.06, len - 0.04)]} />
+          <meshStandardMaterial
+            color={isLight ? '#E2E8F0' : '#94A3B8'}
+            transparent
+            opacity={isLight ? 0.34 : 0.22}
+            roughness={0.45}
+          />
+        </mesh>
+      )}
+      {/* Thanh đố nhôm đứng gia cố vách kính */}
+      {[-len * 0.36, len * 0.36].map((mz, idx) =>
+        len > 1.1 ? (
+          <mesh key={idx} position={[0, height / 2, mz]}>
+            <boxGeometry args={[WALL_THICKNESS + 0.015, height, 0.045]} />
+            <meshStandardMaterial
+              color={isLight ? '#64748B' : '#1E293B'}
+              metalness={0.65}
+              roughness={0.32}
+            />
+          </mesh>
+        ) : null,
+      )}
       {/* Khung đỉnh + dải LED mảnh */}
       <mesh position={[0, height, 0]}>
         <boxGeometry args={[WALL_THICKNESS + 0.02, 0.06, len]} />
@@ -219,7 +128,13 @@ function GlassWallSegment({
   );
 }
 
-function RoomWallFurniture({ room }: { room: RoomSpec }) {
+function RoomWallFurniture({
+  room,
+  colorMode,
+}: {
+  room: OfficeRoomSpec;
+  colorMode: UiColorMode;
+}) {
   const screenTex = useMemo(
     () => createMonitorScreenTexture(room.agentId, room.color),
     [room.agentId, room.color],
@@ -233,11 +148,17 @@ function RoomWallFurniture({ room }: { room: RoomSpec }) {
 
   const cx = (room.xMin + room.xMax) / 2;
   const cz = (room.zMin + room.zMax) / 2;
+  const slatWoodColor = colorMode === 'light' ? '#C79F71' : '#5E412F';
 
   switch (room.agentId) {
     case 'IdeaAgent':
       return (
         <group>
+          {/* Vách lam gỗ tiêu âm tường Tây */}
+          <mesh position={[room.xMin + 0.06, 1.25, cz]}>
+            <boxGeometry args={[0.04, 2.2, 2.7]} />
+            <meshStandardMaterial color={slatWoodColor} roughness={0.68} />
+          </mesh>
           {/* Bảng kính ý tưởng trên tường Tây */}
           <mesh position={[room.xMin + 0.14, 1.4, cz]} rotation={[0, Math.PI / 2, 0]}>
             <boxGeometry args={[2.2, 1.15, 0.05]} />
@@ -254,6 +175,10 @@ function RoomWallFurniture({ room }: { room: RoomSpec }) {
     case 'EditorAgent':
       return (
         <group>
+          <mesh position={[room.xMin + 0.06, 1.25, cz]}>
+            <boxGeometry args={[0.04, 2.2, 2.6]} />
+            <meshStandardMaterial color={slatWoodColor} roughness={0.68} />
+          </mesh>
           {/* Tủ hồ sơ & màn hình đặc tả SRS trên tường Tây */}
           <mesh position={[room.xMin + 0.34, 0.72, cz - 1.1]} castShadow>
             <boxGeometry args={[0.5, 1.44, 1.3]} />
@@ -270,8 +195,12 @@ function RoomWallFurniture({ room }: { room: RoomSpec }) {
     case 'CoderAgent':
       return (
         <group>
+          <mesh position={[cx, 1.25, room.zMin + 0.06]}>
+            <boxGeometry args={[4.0, 2.2, 0.04]} />
+            <meshStandardMaterial color={slatWoodColor} roughness={0.68} />
+          </mesh>
           {/* 2 Tủ rack server phát sáng sát tường Bắc */}
-          {[-4.45, -1.2].map((rx) => (
+          {[cx - 1.65, cx + 1.65].map((rx) => (
             <group key={rx} position={[rx, 0, room.zMin + 0.4]}>
               <mesh position={[0, 1.05, 0]} castShadow>
                 <boxGeometry args={[0.62, 2.1, 0.56]} />
@@ -352,6 +281,22 @@ function RoomWallFurniture({ room }: { room: RoomSpec }) {
         </group>
       );
 
+    case 'ReviewAgent':
+      return (
+        <group>
+          {/* Bảng Tổng Duyệt Executive gắn tường Đông phòng 08 */}
+          <mesh position={[room.xMax - 0.14, 1.38, cz]} rotation={[0, -Math.PI / 2, 0]}>
+            <boxGeometry args={[1.95, 1.0, 0.05]} />
+            <meshStandardMaterial color="#1F1609" metalness={0.5} roughness={0.3} />
+          </mesh>
+          <mesh position={[room.xMax - 0.18, 1.38, cz]} rotation={[0, -Math.PI / 2, 0]}>
+            <planeGeometry args={[1.82, 0.88]} />
+            <meshBasicMaterial map={screenTex} />
+          </mesh>
+          <PottedPlant position={[room.xMin + 0.45, 0, room.zMax - 0.45]} />
+        </group>
+      );
+
     case 'GitHubAgent':
       return (
         <group>
@@ -401,6 +346,11 @@ function SlidingGlassDoor({
 
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
+      {/* Dải ngưỡng cửa phát sáng tinh tế trên mặt sàn */}
+      <mesh position={[0, 0.016, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[doorWidth + 0.08, 0.14]} />
+        <meshBasicMaterial color={accentColor} transparent opacity={isOpen ? 0.52 : 0.22} />
+      </mesh>
       {/* Thanh ray trượt phía trên cửa */}
       <mesh position={[0, doorHeight + 0.02, 0]}>
         <boxGeometry args={[doorWidth + 0.16, 0.05, 0.08]} />
@@ -454,7 +404,7 @@ function SingleGlassRoom({
   onClickRoom,
   onHoverRoom,
 }: {
-  room: RoomSpec;
+  room: OfficeRoomSpec;
   showLabels: boolean;
   colorMode: UiColorMode;
   isSelected: boolean;
@@ -472,7 +422,9 @@ function SingleGlassRoom({
   const halfDoor = room.doorWidth / 2;
 
   const isSouthLow =
-    room.agentId === 'GitHubAgent' || room.agentId === 'QaAgent';
+    room.agentId === 'GitHubAgent' ||
+    room.agentId === 'ReviewAgent' ||
+    room.agentId === 'QaAgent';
   const isLight = colorMode === 'light';
   const isHighlighted = isSelected || isHovered;
   const doorIsOpen = isSelected || isHovered || isAgentBusy || isManagerAtDoor;
@@ -720,8 +672,16 @@ function SingleGlassRoom({
         />
       </mesh>
 
+      {/* Đèn báo trạng thái bận phía trên khung cửa */}
+      {isAgentBusy && (
+        <mesh position={[doorPos[0], WALL_HEIGHT - 0.04, doorPos[2]]} rotation={[0, doorRotY, 0]}>
+          <boxGeometry args={[room.doorWidth, 0.045, 0.09]} />
+          <meshBasicMaterial color={room.color} />
+        </mesh>
+      )}
+
       {/* Nội thất & bảng màn hình tường trong phòng */}
-      <RoomWallFurniture room={room} />
+      <RoomWallFurniture room={room} colorMode={colorMode} />
 
       {/* Biển hiệu cửa phòng tương tác trực tiếp */}
       {showLabels && (
@@ -861,24 +821,55 @@ export const OfficeRooms3D: React.FC<{
         />
       </mesh>
 
-      {/* Lưới ô gạch sàn */}
-      <gridHelper
-        args={[24, 24, isLight ? '#94A3B8' : '#243247', isLight ? '#CBD5E1' : '#192334']}
-        position={[0, 0.01, 0]}
-      />
+      {/* Lưới gạch sàn & các đường inlay kiến trúc dẫn hướng */}
+      {[
+        { pos: [0, 0.008, -5.1] as [number, number, number], args: [23.2, 0.004, 0.05] as [number, number, number] },
+        { pos: [0, 0.008, 5.2] as [number, number, number], args: [23.2, 0.004, 0.05] as [number, number, number] },
+        { pos: [-5.9, 0.008, 0] as [number, number, number], args: [0.05, 0.004, 19.2] as [number, number, number] },
+        { pos: [5.9, 0.008, 0] as [number, number, number], args: [0.05, 0.004, 19.2] as [number, number, number] },
+      ].map((inlay, idx) => (
+        <mesh key={`inlay-${idx}`} position={inlay.pos}>
+          <boxGeometry args={inlay.args} />
+          <meshStandardMaterial
+            color={isLight ? '#94A3B8' : '#334155'}
+            metalness={0.75}
+            roughness={0.25}
+          />
+        </mesh>
+      ))}
 
-      {/* Tường hậu Bắc (z = -10) kèm biển tên Phòng Kỹ Thuật Phần Mềm */}
+      {/* Tường hậu Bắc (z = -10) thiết kế lam gỗ óc chó + trụ cột ánh sáng + biển tên */}
       <mesh position={[0, 1.7, -10]} receiveShadow>
         <boxGeometry args={[24.16, 3.4, 0.16]} />
         <meshStandardMaterial
-          color={isLight ? '#F1F5F9' : '#162032'}
-          metalness={isLight ? 0.15 : 0.45}
-          roughness={0.5}
+          color={isLight ? '#F1F5F9' : '#0F1828'}
+          metalness={isLight ? 0.18 : 0.45}
+          roughness={0.45}
         />
       </mesh>
+      {/* Dải lam gỗ dọc trang trí tường hậu */}
+      {[-9.6, -8.2, -6.8, -5.4, 5.4, 6.8, 8.2, 9.6].map((sx) => (
+        <mesh key={`nslat-${sx}`} position={[sx, 1.65, -9.89]} castShadow>
+          <boxGeometry args={[0.14, 3.1, 0.06]} />
+          <meshStandardMaterial color={isLight ? '#C79F71' : '#5E412F'} roughness={0.62} />
+        </mesh>
+      ))}
+      {/* Trụ kiến trúc phát sáng đối xứng trên tường hậu */}
+      {[-3.4, 3.4].map((px) => (
+        <group key={`npil-${px}`} position={[px, 1.7, -9.88]}>
+          <mesh castShadow>
+            <boxGeometry args={[0.38, 3.38, 0.14]} />
+            <meshStandardMaterial color={isLight ? '#CBD5E1' : '#1E293B'} metalness={0.65} roughness={0.28} />
+          </mesh>
+          <mesh position={[0, 0, 0.075]}>
+            <boxGeometry args={[0.04, 3.15, 0.015]} />
+            <meshBasicMaterial color={isLight ? '#0284C7' : '#22D3EE'} />
+          </mesh>
+        </group>
+      ))}
       <mesh position={[0, 3.42, -10]}>
         <boxGeometry args={[24.2, 0.08, 0.2]} />
-        <meshBasicMaterial color={isLight ? '#0284C7' : '#00E5FF'} transparent opacity={0.75} />
+        <meshBasicMaterial color={isLight ? '#0284C7' : '#00E5FF'} transparent opacity={0.85} />
       </mesh>
       {show3DLabels && (
         <Html
@@ -900,39 +891,49 @@ export const OfficeRooms3D: React.FC<{
               color: isLight ? '#0369A1' : '#A5F3FC',
             }}
           >
-            PHÒNG KỸ THUẬT PHẦN MỀM AI 3D · 8 PHÒNG CHUYÊN TRÁCH
+            PHÒNG KỸ THUẬT PHẦN MỀM AI 3D · 9 PHÒNG CHUYÊN TRÁCH · 51 AI SKILLS
           </div>
         </Html>
       )}
 
-      {/* Tường bên Tây & Đông có ô cửa kính sáng */}
-      <mesh position={[-12, 1.3, 0]} receiveShadow>
-        <boxGeometry args={[0.14, 2.6, 20]} />
-        <meshStandardMaterial
-          color={isLight ? '#F1F5F9' : '#162032'}
-          metalness={isLight ? 0.15 : 0.45}
-          roughness={0.5}
-        />
-      </mesh>
-      <mesh position={[12, 1.3, 0]} receiveShadow>
-        <boxGeometry args={[0.14, 2.6, 20]} />
-        <meshStandardMaterial
-          color={isLight ? '#F1F5F9' : '#162032'}
-          metalness={isLight ? 0.15 : 0.45}
-          roughness={0.5}
-        />
-      </mesh>
-      {[-6, 0, 6].map((zPos) => (
-        <React.Fragment key={zPos}>
-          <mesh position={[-11.9, 1.45, zPos]}>
-            <boxGeometry args={[0.04, 1.3, 3.6]} />
-            <meshBasicMaterial color="#38BDF8" transparent opacity={0.25} />
+      {/* Tường kính toàn cảnh phía Tây & Đông kèm đố cột nhôm + lam trang trí */}
+      {[-12, 12].map((wx) => (
+        <group key={`ew-wall-${wx}`} position={[wx, 0, 0]}>
+          {/* Chân tường thấp */}
+          <mesh position={[0, 0.26, 0]} receiveShadow>
+            <boxGeometry args={[0.16, 0.52, 20]} />
+            <meshStandardMaterial
+              color={isLight ? '#CBD5E1' : '#162032'}
+              metalness={isLight ? 0.2 : 0.55}
+              roughness={0.4}
+            />
           </mesh>
-          <mesh position={[11.9, 1.45, zPos]}>
-            <boxGeometry args={[0.04, 1.3, 3.6]} />
-            <meshBasicMaterial color="#34D399" transparent opacity={0.25} />
+          {/* Kính trong suốt cao cấp phản chiếu bầu trời */}
+          <mesh position={[0, 1.56, 0]}>
+            <boxGeometry args={[0.06, 2.08, 19.6]} />
+            <meshPhysicalMaterial
+              color={isLight ? '#BAE6FD' : '#38BDF8'}
+              transparent
+              opacity={isLight ? 0.2 : 0.16}
+              roughness={0.05}
+              metalness={0.18}
+              clearcoat={1}
+              envMapIntensity={1.6}
+            />
           </mesh>
-        </React.Fragment>
+          {/* Đỉnh tường liên kết cột */}
+          <mesh position={[0, 2.65, 0]}>
+            <boxGeometry args={[0.18, 0.1, 20.1]} />
+            <meshStandardMaterial color={isLight ? '#64748B' : '#334155'} metalness={0.7} roughness={0.28} />
+          </mesh>
+          {/* Các cột đố đứng chia nhịp kính */}
+          {[-7.5, -5.0, -2.5, 2.5, 5.0, 7.5].map((mz) => (
+            <mesh key={mz} position={[0, 1.35, mz]} castShadow>
+              <boxGeometry args={[0.18, 2.7, 0.1]} />
+              <meshStandardMaterial color={isLight ? '#94A3B8' : '#243247'} metalness={0.68} roughness={0.3} />
+            </mesh>
+          ))}
+        </group>
       ))}
 
       {/* Lan can kính thấp phía Nam (z = 10) để không che khuất góc nhìn */}
@@ -967,8 +968,8 @@ export const OfficeRooms3D: React.FC<{
         </mesh>
       ))}
 
-      {/* 8 Phòng làm việc vách kính tương tác */}
-      {ROOM_SPECS.map((room) => {
+      {/* 9 Phòng làm việc vách kính tương tác */}
+      {OFFICE_ROOM_SPECS.map((room) => {
         const st = agentStatuses?.[room.agentId]?.state;
         const isBusy = st === 'thinking' || st === 'working' || st === 'handoff';
         return (

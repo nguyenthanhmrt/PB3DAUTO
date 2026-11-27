@@ -1,15 +1,23 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Html } from '@react-three/drei';
-import { ThreeEvent, useFrame } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { BuildingViewMode, UiColorMode } from '../types/agent';
 import { createArchitecturalTexturePack } from './architecturalTextures';
+import {
+  BuildingFloorLevel,
+  BuildingFloors3D,
+  FloorPresetId,
+} from './BuildingFloors3D';
 
 interface ModernBuilding3DProps {
   viewMode: BuildingViewMode;
+  visibleMaxFloor?: 1 | 2 | 3 | 4 | 5;
+  activeFloorHighlight?: BuildingFloorLevel | null;
   show3DLabels?: boolean;
   colorMode?: UiColorMode;
   onClickFacade?: () => void;
+  onSelectFloor?: (preset: FloorPresetId) => void;
 }
 
 const EXTERIOR_COLUMNS: [number, number][] = [
@@ -128,43 +136,61 @@ function CampusTree({
 }) {
   return (
     <group position={[pos[0], -0.24, pos[2]]} scale={scale}>
-      {/* Bồn cây đá kiến trúc */}
-      <mesh position={[0, 0.12, 0]} receiveShadow castShadow>
-        <boxGeometry args={[1.15, 0.24, 1.15]} />
+      {/* Bồn cây đá Granite có viền kim loại + đèn rọi gốc */}
+      <mesh position={[0, 0.13, 0]} receiveShadow castShadow>
+        <boxGeometry args={[1.28, 0.26, 1.28]} />
         <meshStandardMaterial
           color={isLight ? '#CBD5E1' : '#1E293B'}
-          roughness={0.75}
+          roughness={0.65}
+          metalness={0.18}
         />
       </mesh>
-      <mesh position={[0, 0.245, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[0.92, 0.92]} />
+      <mesh position={[0, 0.265, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[1.02, 1.02]} />
         <meshStandardMaterial color="#3B2A1E" roughness={0.95} />
       </mesh>
-      {/* Thân cây gỗ tự nhiên */}
-      <mesh position={[0, 0.92, 0]} castShadow>
-        <cylinderGeometry args={[0.1, 0.2, 1.55, 8]} />
-        <meshStandardMaterial color="#594230" roughness={0.9} />
+      {!isLight && (
+        <mesh position={[0, 0.272, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.26, 0.34, 20]} />
+          <meshBasicMaterial color="#FDE68A" transparent opacity={0.55} />
+        </mesh>
+      )}
+      {/* Thân cây chính + 2 nhánh rẽ tạo dáng kiến trúc */}
+      <mesh position={[0, 0.96, 0]} castShadow>
+        <cylinderGeometry args={[0.1, 0.22, 1.6, 10]} />
+        <meshStandardMaterial color="#5C4033" roughness={0.88} />
       </mesh>
-      {/* 3 Tán lá nhiều lớp tự nhiên */}
-      <mesh position={[0, 2.15, 0]} castShadow>
-        <dodecahedronGeometry args={[0.88, 1]} />
-        <meshStandardMaterial
-          color={isLight ? '#2E6F40' : '#133C29'}
-          roughness={0.82}
-        />
+      <mesh position={[0.2, 1.5, 0.08]} rotation={[0, 0, -0.35]} castShadow>
+        <cylinderGeometry args={[0.05, 0.08, 0.65, 8]} />
+        <meshStandardMaterial color="#5C4033" roughness={0.88} />
       </mesh>
-      <mesh position={[0.42, 2.52, 0.2]} castShadow>
-        <dodecahedronGeometry args={[0.62, 1]} />
+      {/* 4 Tán lá nhiều lớp tự nhiên */}
+      <mesh position={[0, 2.22, 0]} castShadow>
+        <dodecahedronGeometry args={[0.92, 1]} />
         <meshStandardMaterial
-          color={isLight ? '#3D8B4F' : '#184D33'}
-          roughness={0.8}
-        />
-      </mesh>
-      <mesh position={[-0.36, 2.38, -0.24]} castShadow>
-        <dodecahedronGeometry args={[0.56, 1]} />
-        <meshStandardMaterial
-          color={isLight ? '#57A663' : '#1F6041'}
+          color={isLight ? '#2E6F40' : '#13402B'}
           roughness={0.78}
+        />
+      </mesh>
+      <mesh position={[0.46, 2.58, 0.22]} castShadow>
+        <dodecahedronGeometry args={[0.64, 1]} />
+        <meshStandardMaterial
+          color={isLight ? '#3D8B4F' : '#185437'}
+          roughness={0.76}
+        />
+      </mesh>
+      <mesh position={[-0.38, 2.42, -0.26]} castShadow>
+        <dodecahedronGeometry args={[0.58, 1]} />
+        <meshStandardMaterial
+          color={isLight ? '#57A663' : '#1F6A47'}
+          roughness={0.74}
+        />
+      </mesh>
+      <mesh position={[0.04, 2.86, -0.05]} castShadow>
+        <dodecahedronGeometry args={[0.48, 1]} />
+        <meshStandardMaterial
+          color={isLight ? '#65B873' : '#267852'}
+          roughness={0.72}
         />
       </mesh>
     </group>
@@ -182,66 +208,191 @@ function ArchitecturalCar({
 }) {
   return (
     <group position={pos} rotation={[0, rotY, 0]}>
-      {/* Thân xe sơn kim loại phủ bóng clearcoat */}
+      {/* Thân xe Fastback EV sơn kim loại clearcoat */}
       <mesh position={[0, 0.26, 0]} castShadow receiveShadow>
-        <boxGeometry args={[1.15, 0.34, 2.55]} />
+        <boxGeometry args={[1.16, 0.32, 2.6]} />
         <meshPhysicalMaterial
           color={color}
-          metalness={0.75}
-          roughness={0.18}
+          metalness={0.78}
+          roughness={0.16}
           clearcoat={1}
-          clearcoatRoughness={0.08}
-          envMapIntensity={1.8}
+          clearcoatRoughness={0.06}
+          envMapIntensity={1.9}
         />
       </mesh>
-      {/* Khoang kính tối màu */}
-      <mesh position={[0, 0.52, -0.1]} castShadow>
-        <boxGeometry args={[0.96, 0.26, 1.38]} />
+      {/* Khoang kính toàn cảnh tối màu */}
+      <mesh position={[0, 0.51, -0.12]} castShadow>
+        <boxGeometry args={[0.96, 0.25, 1.44]} />
         <meshPhysicalMaterial
-          color="#0F172A"
+          color="#0B1322"
           metalness={0.35}
-          roughness={0.08}
+          roughness={0.06}
           clearcoat={1}
-          envMapIntensity={2.0}
+          envMapIntensity={2.1}
         />
       </mesh>
-      {/* Đèn pha & Đèn hậu */}
-      <mesh position={[-0.38, 0.28, 1.28]}>
-        <boxGeometry args={[0.22, 0.07, 0.03]} />
-        <meshBasicMaterial color="#FEF3C7" />
+      {/* Dải đèn LED DRL toàn chiều ngang trước & đèn hậu hậu kéo dài */}
+      <mesh position={[0, 0.3, 1.31]}>
+        <boxGeometry args={[1.04, 0.045, 0.025]} />
+        <meshBasicMaterial color="#E0F2FE" />
       </mesh>
-      <mesh position={[0.38, 0.28, 1.28]}>
-        <boxGeometry args={[0.22, 0.07, 0.03]} />
-        <meshBasicMaterial color="#FEF3C7" />
-      </mesh>
-      <mesh position={[-0.38, 0.28, -1.28]}>
-        <boxGeometry args={[0.24, 0.06, 0.03]} />
+      <mesh position={[0, 0.3, -1.31]}>
+        <boxGeometry args={[1.06, 0.045, 0.025]} />
         <meshBasicMaterial color="#EF4444" />
       </mesh>
-      <mesh position={[0.38, 0.28, -1.28]}>
-        <boxGeometry args={[0.24, 0.06, 0.03]} />
-        <meshBasicMaterial color="#EF4444" />
-      </mesh>
-      {/* 4 Bánh xe */}
+      {/* 4 Bánh xe mâm hợp kim */}
       {[
-        [-0.56, 0.14, 0.78],
-        [0.56, 0.14, 0.78],
-        [-0.56, 0.14, -0.78],
-        [0.56, 0.14, -0.78],
+        [-0.57, 0.14, 0.8],
+        [0.57, 0.14, 0.8],
+        [-0.57, 0.14, -0.8],
+        [0.57, 0.14, -0.8],
       ].map(([wx, wy, wz], idx) => (
-        <mesh key={idx} position={[wx, wy, wz]} rotation={[0, 0, Math.PI / 2]} castShadow>
-          <cylinderGeometry args={[0.14, 0.14, 0.1, 12]} />
-          <meshStandardMaterial color="#0F172A" roughness={0.7} />
-        </mesh>
+        <group key={idx} position={[wx, wy, wz]} rotation={[0, 0, Math.PI / 2]}>
+          <mesh castShadow>
+            <cylinderGeometry args={[0.14, 0.14, 0.11, 14]} />
+            <meshStandardMaterial color="#0F172A" roughness={0.75} />
+          </mesh>
+          <mesh>
+            <cylinderGeometry args={[0.085, 0.085, 0.115, 12]} />
+            <meshStandardMaterial color="#94A3B8" metalness={0.88} roughness={0.2} />
+          </mesh>
+        </group>
       ))}
     </group>
   );
 }
 
+function FountainWaterJets({ accentGlow }: { accentGlow: string }) {
+  const jetsRef = useRef<THREE.Group>(null);
+  const rippleRef = useRef<THREE.Mesh>(null);
+
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
+    if (jetsRef.current) {
+      jetsRef.current.children.forEach((child, idx) => {
+        const pulse = 0.78 + Math.sin(t * 3.4 + idx * 1.1) * 0.22;
+        child.scale.y = pulse;
+        child.position.y = 0.08 + 0.42 * pulse;
+      });
+    }
+    if (rippleRef.current) {
+      const s = 0.75 + ((t * 0.55) % 1) * 0.85;
+      rippleRef.current.scale.set(s, s, 1);
+      const mat = rippleRef.current.material as THREE.MeshBasicMaterial;
+      mat.opacity = Math.max(0, 0.45 * (1 - ((t * 0.55) % 1)));
+    }
+  });
+
+  return (
+    <group position={[0, 0.05, 0]}>
+      <group ref={jetsRef}>
+        {[-1.15, 0, 1.15].map((jx, idx) => (
+          <mesh key={idx} position={[jx, 0.45, 0]}>
+            <cylinderGeometry args={[0.04, 0.09, 0.82, 10]} />
+            <meshPhysicalMaterial
+              color="#E0F2FE"
+              transparent
+              opacity={0.72}
+              roughness={0.08}
+              clearcoat={1}
+            />
+          </mesh>
+        ))}
+      </group>
+      <mesh ref={rippleRef} position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.45, 0.52, 24]} />
+        <meshBasicMaterial color={accentGlow} transparent opacity={0.35} side={THREE.DoubleSide} />
+      </mesh>
+    </group>
+  );
+}
+
+function AnimatedCampusLife({ accentGlow }: { accentGlow: string }) {
+  const car1Ref = useRef<THREE.Group>(null);
+  const car2Ref = useRef<THREE.Group>(null);
+  const drone1Ref = useRef<THREE.Group>(null);
+  const drone2Ref = useRef<THREE.Group>(null);
+
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
+    if (car1Ref.current) {
+      const loopX = ((t * 5.2) % 130) - 65;
+      car1Ref.current.position.set(loopX, -0.24, 24.7);
+      car1Ref.current.rotation.y = Math.PI / 2;
+    }
+    if (car2Ref.current) {
+      const loopZ = -(((t * 4.6 + 40) % 120) - 60);
+      car2Ref.current.position.set(27.2, -0.24, loopZ);
+      car2Ref.current.rotation.y = Math.PI;
+    }
+    if (drone1Ref.current) {
+      const a1 = t * 0.48;
+      drone1Ref.current.position.set(
+        Math.cos(a1) * 12.2,
+        19.4 + Math.sin(t * 1.9) * 0.38,
+        Math.sin(a1) * 9.5,
+      );
+      drone1Ref.current.rotation.y = -a1;
+    }
+    if (drone2Ref.current) {
+      const a2 = t * 0.35 + Math.PI;
+      drone2Ref.current.position.set(Math.cos(a2) * 14.8, 7.4 + Math.cos(t * 1.6) * 0.28, Math.sin(a2) * 12.8);
+      drone2Ref.current.rotation.y = -a2;
+    }
+  });
+
+  const renderDrone = (ref: React.RefObject<THREE.Group>) => (
+    <group ref={ref}>
+      <mesh>
+        <boxGeometry args={[0.42, 0.1, 0.42]} />
+        <meshStandardMaterial color="#0F172A" metalness={0.75} roughness={0.25} />
+      </mesh>
+      <mesh position={[0, -0.07, 0]}>
+        <sphereGeometry args={[0.07, 10, 10]} />
+        <meshBasicMaterial color={accentGlow} />
+      </mesh>
+      {[
+        [-0.28, 0.04, -0.28],
+        [0.28, 0.04, -0.28],
+        [-0.28, 0.04, 0.28],
+        [0.28, 0.04, 0.28],
+      ].map(([rx, ry, rz], idx) => (
+        <mesh key={idx} position={[rx, ry, rz]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.09, 0.13, 14]} />
+          <meshBasicMaterial color={accentGlow} transparent opacity={0.75} side={THREE.DoubleSide} />
+        </mesh>
+      ))}
+    </group>
+  );
+
+  return (
+    <group>
+      <group ref={car1Ref}>
+        <ArchitecturalCar pos={[0, 0, 0]} rotY={0} color="#F8FAFC" />
+      </group>
+      <group ref={car2Ref}>
+        <ArchitecturalCar pos={[0, 0, 0]} rotY={0} color="#0284C7" />
+      </group>
+      {renderDrone(drone1Ref)}
+      {renderDrone(drone2Ref)}
+    </group>
+  );
+}
+
 export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
-  ({ viewMode, show3DLabels = true, colorMode = 'dark', onClickFacade }) => {
+  ({
+    viewMode,
+    visibleMaxFloor,
+    activeFloorHighlight = null,
+    show3DLabels = true,
+    colorMode = 'dark',
+    onClickFacade,
+    onSelectFloor,
+  }) => {
     const isLight = colorMode === 'light';
     const isBuildingMode = viewMode === 'building';
+    const resolvedMaxFloor: 1 | 2 | 3 | 4 | 5 =
+      visibleMaxFloor ?? (isBuildingMode ? 5 : 1);
 
     const texPack = useMemo(
       () => createArchitecturalTexturePack(isLight),
@@ -254,14 +405,6 @@ export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
       };
     }, [texPack]);
 
-    const roofShellRef = useRef<THREE.Group>(null);
-    const roofGlassMatRef = useRef<THREE.MeshPhysicalMaterial>(null);
-    const frontLeftMatRef = useRef<THREE.MeshPhysicalMaterial>(null);
-    const frontRightMatRef = useRef<THREE.MeshPhysicalMaterial>(null);
-    const elevatorCarRef = useRef<THREE.Group>(null);
-    const openAlphaRef = useRef(isBuildingMode ? 0 : 1);
-    const [hoveredFacade, setHoveredFacade] = useState(false);
-
     useEffect(() => {
       return () => {
         if (typeof document !== 'undefined') {
@@ -270,69 +413,18 @@ export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
       };
     }, []);
 
-    useFrame(({ clock }, rawDelta) => {
-      const delta = Math.min(0.05, rawDelta);
+    useFrame(({ clock }) => {
       const t = clock.getElapsedTime();
-
       // Mặt nước gợn sóng nhẹ liên tục
       texPack.waterBump.offset.x = (t * 0.03) % 1;
       texPack.waterBump.offset.y = (t * 0.018) % 1;
-
-      // Thang máy lồng kính di chuyển lên xuống ở khối tháp phía Bắc
-      if (elevatorCarRef.current) {
-        elevatorCarRef.current.position.y = 4.9 + Math.sin(t * 0.55) * 3.5;
-      }
-
-      // Chuyển động nâng & làm mờ mái kính khi chuyển Building <-> Cutaway
-      const target = isBuildingMode ? 0 : 1;
-      const alpha = openAlphaRef.current;
-      const next = alpha + (target - alpha) * Math.min(1, delta * 5.5);
-      openAlphaRef.current = Math.abs(target - next) < 0.004 ? target : next;
-
-      if (roofShellRef.current) {
-        roofShellRef.current.position.y = openAlphaRef.current * 4.6;
-        roofShellRef.current.visible = openAlphaRef.current < 0.96;
-      }
-
-      const opacityScale = Math.max(0, 1 - openAlphaRef.current);
-      if (roofGlassMatRef.current) {
-        roofGlassMatRef.current.opacity =
-          (hoveredFacade ? 0.42 : 0.28) * opacityScale;
-      }
-      const curtainOp = (hoveredFacade ? 0.34 : 0.22) * opacityScale;
-      if (frontLeftMatRef.current) {
-        frontLeftMatRef.current.opacity = curtainOp;
-      }
-      if (frontRightMatRef.current) {
-        frontRightMatRef.current.opacity = curtainOp;
-      }
     });
 
     const steelColor = isLight ? '#CBD5E1' : '#1E293B';
     const brushedSteel = isLight ? '#E2E8F0' : '#475569';
     const darkMetalColor = isLight ? '#64748B' : '#0F172A';
     const accentGlow = isLight ? '#0284C7' : '#22D3EE';
-    const facadeEmissiveStrength = isLight ? 0.22 : 1.05;
     const cityEmissiveStrength = isLight ? 0.18 : 0.85;
-
-    const handleFacadeClick = (e: ThreeEvent<MouseEvent>) => {
-      if (!isBuildingMode) return;
-      e.stopPropagation();
-      onClickFacade?.();
-    };
-
-    const handleFacadeOver = (e: ThreeEvent<PointerEvent>) => {
-      if (!isBuildingMode) return;
-      e.stopPropagation();
-      setHoveredFacade(true);
-      document.body.style.cursor = 'pointer';
-    };
-
-    const handleFacadeOut = (e: ThreeEvent<PointerEvent>) => {
-      e.stopPropagation();
-      setHoveredFacade(false);
-      document.body.style.cursor = 'auto';
-    };
 
     return (
       <group>
@@ -552,37 +644,44 @@ export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
           />
         </mesh>
 
-        {/* 2 Hồ cảnh quan nước gợn sóng phản chiếu trước sảnh chính */}
+        {/* 2 Hồ cảnh quan nước gợn sóng phản chiếu + đài phun nước kiến trúc trước sảnh */}
         {[-7.4, 7.4].map((px) => (
           <group key={px} position={[px, -0.2, 13.8]}>
             <mesh receiveShadow>
-              <boxGeometry args={[5.6, 0.12, 3.2]} />
+              <boxGeometry args={[5.75, 0.14, 3.35]} />
               <meshStandardMaterial
                 map={texPack.concreteMap}
                 bumpMap={texPack.concreteBump}
                 bumpScale={0.02}
-                roughness={0.55}
+                roughness={0.48}
+                metalness={0.14}
               />
             </mesh>
-            <mesh position={[0, 0.068, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-              <planeGeometry args={[5.0, 2.6]} />
+            {/* Đèn LED dưới nước chạy quanh lòng hồ */}
+            <mesh position={[0, 0.055, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <ringGeometry args={[1.38, 1.46, 32]} />
+              <meshBasicMaterial color={accentGlow} transparent opacity={0.48} side={THREE.DoubleSide} />
+            </mesh>
+            <mesh position={[0, 0.072, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[5.15, 2.75]} />
               <meshPhysicalMaterial
                 color={isLight ? '#0EA5E9' : '#0369A1'}
                 bumpMap={texPack.waterBump}
-                bumpScale={0.06}
+                bumpScale={0.065}
                 transparent
                 opacity={0.78}
-                roughness={0.05}
-                metalness={0.35}
+                roughness={0.04}
+                metalness={0.38}
                 clearcoat={1}
-                clearcoatRoughness={0.05}
-                envMapIntensity={2.0}
+                clearcoatRoughness={0.04}
+                envMapIntensity={2.1}
               />
             </mesh>
+            <FountainWaterJets accentGlow={accentGlow} />
           </group>
         ))}
 
-        {/* Cột đèn lối đi */}
+        {/* Cột đèn lối đi & hàng rào cây xanh cắt tỉa dọc quảng trường Nam */}
         {BOLLARD_LIGHTS.map(([bx, by, bz], idx) => (
           <group key={idx} position={[bx, by, bz]}>
             <mesh position={[0, 0.38, 0]} castShadow>
@@ -595,6 +694,12 @@ export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
             </mesh>
           </group>
         ))}
+        {[-4.35, 4.35].map((hx) => (
+          <mesh key={`hedge-${hx}`} position={[hx, -0.04, 16.8]} castShadow receiveShadow>
+            <boxGeometry args={[0.52, 0.36, 7.6]} />
+            <meshStandardMaterial color={isLight ? '#2E6F40' : '#14422C'} roughness={0.85} />
+          </mesh>
+        ))}
 
         {/* 6 Xe điện sang trọng đậu tại làn đón khách & đại lộ */}
         {PARKED_CARS.map((car, idx) => (
@@ -605,6 +710,9 @@ export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
             color={car.color}
           />
         ))}
+
+        {/* Xe tự hành tuần tra đại lộ & Drone tuần tra khuôn viên */}
+        <AnimatedCampusLife accentGlow={accentGlow} />
 
         {/* Cây xanh đa tầng khuôn viên */}
         {CAMPUS_TREES.map((tree, idx) => (
@@ -623,8 +731,8 @@ export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
             map={texPack.concreteMap}
             bumpMap={texPack.concreteBump}
             bumpScale={0.025}
-            metalness={0.12}
-            roughness={0.55}
+            metalness={0.14}
+            roughness={0.5}
           />
         </mesh>
 
@@ -637,13 +745,26 @@ export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
         ].map((bar, idx) => (
           <mesh key={idx} position={bar.pos}>
             <boxGeometry args={bar.args} />
-            <meshBasicMaterial color={accentGlow} transparent opacity={0.62} />
+            <meshBasicMaterial color={accentGlow} transparent opacity={0.72} />
           </mesh>
         ))}
 
-        {/* Bậc tam cấp sảnh đón & Tay vịn thép không gỉ */}
+        {/* Bậc tam cấp sảnh đón phát sáng cạnh & Tay vịn thép không gỉ */}
         <mesh position={[0, -0.05, 11.35]} receiveShadow>
-          <boxGeometry args={[7.4, 0.1, 0.95]} />
+          <boxGeometry args={[7.8, 0.1, 0.95]} />
+          <meshStandardMaterial
+            map={texPack.concreteMap}
+            bumpMap={texPack.concreteBump}
+            bumpScale={0.02}
+            roughness={0.44}
+          />
+        </mesh>
+        <mesh position={[0, -0.01, 11.82]}>
+          <boxGeometry args={[7.8, 0.02, 0.03]} />
+          <meshBasicMaterial color="#FDE68A" transparent opacity={0.68} />
+        </mesh>
+        <mesh position={[0, -0.14, 12.1]} receiveShadow>
+          <boxGeometry args={[8.6, 0.1, 0.95]} />
           <meshStandardMaterial
             map={texPack.concreteMap}
             bumpMap={texPack.concreteBump}
@@ -651,16 +772,11 @@ export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
             roughness={0.48}
           />
         </mesh>
-        <mesh position={[0, -0.14, 12.1]} receiveShadow>
-          <boxGeometry args={[8.2, 0.1, 0.95]} />
-          <meshStandardMaterial
-            map={texPack.concreteMap}
-            bumpMap={texPack.concreteBump}
-            bumpScale={0.02}
-            roughness={0.52}
-          />
+        <mesh position={[0, -0.1, 12.57]}>
+          <boxGeometry args={[8.6, 0.02, 0.03]} />
+          <meshBasicMaterial color="#FDE68A" transparent opacity={0.58} />
         </mesh>
-        {[-3.45, 3.45].map((hx) => (
+        {[-3.65, 3.65].map((hx) => (
           <group key={`hr-${hx}`} position={[hx, 0, 11.7]}>
             <mesh position={[0, 0.35, -0.5]} castShadow>
               <cylinderGeometry args={[0.025, 0.025, 0.72, 8]} />
@@ -677,51 +793,55 @@ export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
           </group>
         ))}
 
-        {/* Cổng sảnh & Mái sảnh kính nhô ra phía Nam */}
+        {/* Cổng sảnh điêu khắc & Mái cánh chim V-column nhô ra phía Nam */}
         <group position={[0, 0, 11.45]}>
-          <mesh position={[-3.35, 1.65, -0.45]} castShadow>
-            <boxGeometry args={[0.26, 3.3, 0.36]} />
-            <meshStandardMaterial
-              color={brushedSteel}
-              metalness={0.82}
-              roughness={0.2}
-              envMapIntensity={1.6}
-            />
-          </mesh>
-          <mesh position={[3.35, 1.65, -0.45]} castShadow>
-            <boxGeometry args={[0.26, 3.3, 0.36]} />
-            <meshStandardMaterial
-              color={brushedSteel}
-              metalness={0.82}
-              roughness={0.2}
-              envMapIntensity={1.6}
-            />
-          </mesh>
-          {/* Mái sảnh */}
-          <mesh position={[0, 3.22, 0.35]} castShadow>
-            <boxGeometry args={[8.4, 0.14, 2.7]} />
+          {/* Hai hệ cột chữ V hợp kim titan chống mái sảnh */}
+          {[-3.45, 3.45].map((vx) => (
+            <group key={`vcol-${vx}`} position={[vx, 0, -0.45]}>
+              <mesh position={[0, 1.62, -0.22]} rotation={[-0.14, 0, 0]} castShadow>
+                <boxGeometry args={[0.24, 3.32, 0.26]} />
+                <meshStandardMaterial color={brushedSteel} metalness={0.86} roughness={0.18} envMapIntensity={1.7} />
+              </mesh>
+              <mesh position={[0, 1.62, 0.38]} rotation={[0.2, 0, 0]} castShadow>
+                <boxGeometry args={[0.2, 3.36, 0.22]} />
+                <meshStandardMaterial color={brushedSteel} metalness={0.86} roughness={0.18} envMapIntensity={1.7} />
+              </mesh>
+            </group>
+          ))}
+          {/* Mái sảnh đôi vát cạnh khí động học */}
+          <mesh position={[0, 3.24, 0.42]} castShadow>
+            <boxGeometry args={[9.2, 0.14, 3.05]} />
             <meshStandardMaterial
               color={darkMetalColor}
-              metalness={0.78}
-              roughness={0.22}
-              envMapIntensity={1.5}
+              metalness={0.82}
+              roughness={0.2}
+              envMapIntensity={1.65}
             />
           </mesh>
-          <mesh position={[0, 3.22, 1.72]}>
-            <boxGeometry args={[8.42, 0.05, 0.04]} />
+          <mesh position={[0, 3.34, 0.35]} castShadow>
+            <boxGeometry args={[7.4, 0.1, 2.3]} />
+            <meshPhysicalMaterial
+              color={isLight ? '#E0F2FE' : '#1E293B'}
+              metalness={0.5}
+              roughness={0.16}
+              clearcoat={0.8}
+            />
+          </mesh>
+          <mesh position={[0, 3.24, 1.96]}>
+            <boxGeometry args={[9.22, 0.055, 0.04]} />
             <meshBasicMaterial color={accentGlow} />
           </mesh>
           {/* Đèn trần downlight sảnh màu ấm */}
-          {[-2.4, -0.8, 0.8, 2.4].map((dlx) => (
-            <mesh key={dlx} position={[dlx, 3.14, 0.35]}>
-              <cylinderGeometry args={[0.2, 0.2, 0.03, 14]} />
+          {[-2.8, -1.0, 1.0, 2.8].map((dlx) => (
+            <mesh key={dlx} position={[dlx, 3.16, 0.42]}>
+              <cylinderGeometry args={[0.22, 0.22, 0.03, 14]} />
               <meshBasicMaterial color="#FEF3C7" />
             </mesh>
           ))}
 
           {show3DLabels && (
             <Html
-              position={[0, 3.65, 1.65]}
+              position={[0, 3.72, 1.85]}
               center
               distanceFactor={20}
               zIndexRange={[5, 0]}
@@ -735,8 +855,8 @@ export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
                 }}
                 title={
                   isBuildingMode
-                    ? 'Click để mở mái xem mặt bằng 8 phòng bên trong'
-                    : 'Click để đóng vỏ kính xem toàn tòa nhà'
+                    ? 'Click để mở mái xem mặt bằng Tầng 1 · 9 phòng AI'
+                    : 'Click để đóng vỏ kính xem toàn tòa nhà 4 tầng'
                 }
                 className="px-3.5 py-1 rounded-xl text-[11px] font-bold tracking-wider uppercase whitespace-nowrap shadow-xl backdrop-blur-md transition cursor-pointer hover:scale-105"
                 style={{
@@ -747,7 +867,7 @@ export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
                   color: isLight ? '#0369A1' : '#67E8F9',
                 }}
               >
-                AI TECH TOWER · TRỤ SỞ KỸ THUẬT PHẦN MỀM
+                PB3D AI HQ · TRỤ SỞ 4 TẦNG
               </button>
             </Html>
           )}
@@ -759,9 +879,9 @@ export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
             <boxGeometry args={[0.28, 3.84, 0.28]} />
             <meshStandardMaterial
               color={brushedSteel}
-              metalness={0.82}
-              roughness={0.22}
-              envMapIntensity={1.6}
+              metalness={0.84}
+              roughness={0.2}
+              envMapIntensity={1.65}
             />
           </mesh>
         ))}
@@ -772,18 +892,18 @@ export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
               <boxGeometry args={[0.08, 3.7, 0.28]} />
               <meshStandardMaterial
                 color={brushedSteel}
-                metalness={0.75}
-                roughness={0.25}
-                envMapIntensity={1.45}
+                metalness={0.78}
+                roughness={0.22}
+                envMapIntensity={1.5}
               />
             </mesh>
             <mesh position={[12.36, 1.9, lz]} rotation={[0, -0.35, 0]} castShadow>
               <boxGeometry args={[0.08, 3.7, 0.28]} />
               <meshStandardMaterial
                 color={brushedSteel}
-                metalness={0.75}
-                roughness={0.25}
-                envMapIntensity={1.45}
+                metalness={0.78}
+                roughness={0.22}
+                envMapIntensity={1.5}
               />
             </mesh>
           </React.Fragment>
@@ -800,251 +920,23 @@ export const ModernBuilding3D: React.FC<ModernBuilding3DProps> = React.memo(
             <boxGeometry args={beam.args} />
             <meshStandardMaterial
               color={darkMetalColor}
-              metalness={0.8}
-              roughness={0.22}
-              envMapIntensity={1.5}
+              metalness={0.82}
+              roughness={0.2}
+              envMapIntensity={1.55}
             />
           </mesh>
         ))}
 
-        {/* 4. KHỐI THÁP KÍNH TRUNG TÂM PB3D AI HQ (z = -10.55 .. -15.35) */}
-        <group position={[0, 0, -12.95]}>
-          {/* Khối lõi mặt dựng kính PBR phản chiếu bầu trời + nội thất phát sáng */}
-          <mesh position={[0, 5.5, 0]} castShadow receiveShadow>
-            <boxGeometry args={[14.4, 11.0, 4.4]} />
-            <meshStandardMaterial
-              map={texPack.facadeMap}
-              roughnessMap={texPack.facadeRoughness}
-              emissiveMap={texPack.facadeEmissive}
-              emissive="#FFFFFF"
-              emissiveIntensity={facadeEmissiveStrength}
-              metalness={0.26}
-              roughness={0.14}
-              envMapIntensity={1.85}
-            />
-          </mesh>
-
-          {/* Tầng Penthouse kính giật cấp trên đỉnh tháp */}
-          <mesh position={[0, 12.0, -0.1]} castShadow receiveShadow>
-            <boxGeometry args={[10.8, 1.8, 3.3]} />
-            <meshStandardMaterial
-              map={texPack.facadeMap}
-              roughnessMap={texPack.facadeRoughness}
-              emissiveMap={texPack.facadeEmissive}
-              emissive="#FFFFFF"
-              emissiveIntensity={facadeEmissiveStrength * 0.9}
-              metalness={0.3}
-              roughness={0.14}
-              envMapIntensity={1.85}
-            />
-          </mesh>
-          <mesh position={[0, 12.96, -0.1]}>
-            <boxGeometry args={[11.1, 0.14, 3.55]} />
-            <meshStandardMaterial color={brushedSteel} metalness={0.78} roughness={0.24} />
-          </mesh>
-
-          {/* Các dầm sàn nhô kiến trúc giữa các tầng tháp */}
-          {[3.6, 6.2, 8.8, 11.1].map((fy, idx) => (
-            <group key={fy} position={[0, fy, 0]}>
-              <mesh castShadow receiveShadow>
-                <boxGeometry args={[14.8, 0.22, 4.75]} />
-                <meshStandardMaterial
-                  map={texPack.concreteMap}
-                  bumpMap={texPack.concreteBump}
-                  bumpScale={0.02}
-                  metalness={0.25}
-                  roughness={0.38}
-                />
-              </mesh>
-              <mesh position={[0, 0.13, 2.39]}>
-                <boxGeometry args={[14.7, 0.04, 0.04]} />
-                <meshBasicMaterial
-                  color={idx === 1 ? '#A78BFA' : accentGlow}
-                  transparent
-                  opacity={0.7}
-                />
-              </mesh>
-            </group>
-          ))}
-
-          {/* Hệ cột mặt đứng nhôm kính */}
-          {[-7.25, -4.4, -1.6, 1.6, 4.4, 7.25].map((tx) => (
-            <mesh key={tx} position={[tx, 5.55, 2.34]} castShadow>
-              <boxGeometry args={[0.2, 11.1, 0.22]} />
-              <meshStandardMaterial
-                color={brushedSteel}
-                metalness={0.82}
-                roughness={0.22}
-                envMapIntensity={1.6}
-              />
-            </mesh>
-          ))}
-
-          {/* Giếng thang máy kính toàn cảnh + Cabin phát sáng di chuyển */}
-          <group position={[0, 0, 2.45]}>
-            <mesh position={[0, 5.5, 0]}>
-              <boxGeometry args={[2.1, 11.0, 0.95]} />
-              <meshPhysicalMaterial
-                color="#BAE6FD"
-                transparent
-                opacity={0.22}
-                roughness={0.06}
-                clearcoat={1}
-                envMapIntensity={2.0}
-              />
-            </mesh>
-            {[-0.95, 0.95].map((rx) => (
-              <mesh key={rx} position={[rx, 5.5, 0.45]}>
-                <boxGeometry args={[0.06, 11.0, 0.06]} />
-                <meshBasicMaterial color={accentGlow} transparent opacity={0.65} />
-              </mesh>
-            ))}
-            <group ref={elevatorCarRef} position={[0, 4.9, 0]}>
-              <mesh>
-                <boxGeometry args={[1.55, 1.65, 0.72]} />
-                <meshStandardMaterial
-                  color="#1E293B"
-                  emissive="#F59E0B"
-                  emissiveIntensity={0.45}
-                  metalness={0.7}
-                />
-              </mesh>
-              <mesh position={[0, 0, 0.38]}>
-                <boxGeometry args={[1.3, 1.3, 0.03]} />
-                <meshBasicMaterial color="#FEF3C7" transparent opacity={0.88} />
-              </mesh>
-            </group>
-          </group>
-
-          {/* Thiết bị HVAC & Lan can kính sân thượng tầng mái (y = 11.22) */}
-          <mesh position={[-4.6, 11.55, 0.2]}>
-            <boxGeometry args={[1.9, 0.65, 1.3]} />
-            <meshStandardMaterial color={steelColor} metalness={0.55} roughness={0.45} />
-          </mesh>
-          <mesh position={[4.6, 11.55, 0.2]}>
-            <boxGeometry args={[1.6, 0.55, 1.2]} />
-            <meshStandardMaterial color={steelColor} metalness={0.55} roughness={0.45} />
-          </mesh>
-
-          {/* Bãi đáp Drone / Helipad 'H' trên mái Penthouse (y = 13.04) */}
-          <group position={[0, 13.04, -0.1]}>
-            <mesh rotation={[-Math.PI / 2, 0, 0]}>
-              <ringGeometry args={[1.25, 1.46, 36]} />
-              <meshBasicMaterial color={accentGlow} transparent opacity={0.88} side={THREE.DoubleSide} />
-            </mesh>
-            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-0.44, 0.005, 0]}>
-              <planeGeometry args={[0.22, 1.2]} />
-              <meshBasicMaterial color={accentGlow} />
-            </mesh>
-            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.44, 0.005, 0]}>
-              <planeGeometry args={[0.22, 1.2]} />
-              <meshBasicMaterial color={accentGlow} />
-            </mesh>
-            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]}>
-              <planeGeometry args={[0.88, 0.22]} />
-              <meshBasicMaterial color={accentGlow} />
-            </mesh>
-          </group>
-
-          {/* Cột thu phát tín hiệu đỉnh tháp */}
-          <mesh position={[4.6, 14.35, -0.1]}>
-            <cylinderGeometry args={[0.04, 0.09, 2.8, 8]} />
-            <meshStandardMaterial color={brushedSteel} metalness={0.88} />
-          </mesh>
-          <mesh position={[4.6, 15.8, -0.1]}>
-            <sphereGeometry args={[0.12, 12, 12]} />
-            <meshBasicMaterial color="#EF4444" />
-          </mesh>
-
-          {show3DLabels && (
-            <Html
-              position={[0, 13.65, 2.0]}
-              center
-              distanceFactor={24}
-              zIndexRange={[5, 0]}
-              style={{ pointerEvents: 'none', userSelect: 'none' }}
-            >
-              <div
-                className="px-3 py-0.5 rounded-lg text-[11px] font-extrabold tracking-widest uppercase whitespace-nowrap shadow-lg"
-                style={{
-                  background: isLight
-                    ? 'rgba(15, 23, 42, 0.85)'
-                    : 'rgba(14, 165, 233, 0.25)',
-                  border: `1px solid ${accentGlow}`,
-                  color: '#E0F2FE',
-                }}
-              >
-                PB3D AI HQ
-              </div>
-            </Html>
-          )}
-        </group>
-
-        {/* 5. MÁI KÍNH LOW-IRON PHẢN CHIẾU BẦU TRỜI & VÁCH MẶT TIỀN */}
-        <group
-          ref={roofShellRef}
-          onClick={handleFacadeClick}
-          onPointerOver={handleFacadeOver}
-          onPointerOut={handleFacadeOut}
-        >
-          {[-8, -4, 0, 4, 8].map((rx) => (
-            <mesh key={`rx-${rx}`} position={[rx, 3.96, 0]}>
-              <boxGeometry args={[0.14, 0.14, 20.6]} />
-              <meshStandardMaterial
-                color={brushedSteel}
-                metalness={0.82}
-                roughness={0.22}
-                envMapIntensity={1.6}
-              />
-            </mesh>
-          ))}
-          {[-6.5, -2.2, 2.2, 6.5].map((rz) => (
-            <mesh key={`rz-${rz}`} position={[0, 3.96, rz]}>
-              <boxGeometry args={[24.8, 0.14, 0.14]} />
-              <meshStandardMaterial
-                color={brushedSteel}
-                metalness={0.82}
-                roughness={0.22}
-                envMapIntensity={1.6}
-              />
-            </mesh>
-          ))}
-
-          {/* Mái kính phản chiếu IBL sắc nét */}
-          <mesh position={[0, 4.02, 0]}>
-            <boxGeometry args={[24.7, 0.08, 20.5]} />
-            <meshPhysicalMaterial
-              ref={roofGlassMatRef}
-              color={hoveredFacade ? '#67E8F9' : isLight ? '#BAE6FD' : '#38BDF8'}
-              transparent
-              opacity={0.28}
-              roughness={0.05}
-              metalness={0.2}
-              clearcoat={1}
-              clearcoatRoughness={0.05}
-              envMapIntensity={2.0}
-              depthWrite={false}
-            />
-          </mesh>
-
-          {/* Mặt kính bao phía Nam tầng trệt */}
-          {[-8.1, 8.1].map((fx) => (
-            <mesh key={`fg-${fx}`} position={[fx, 2.25, 10.22]}>
-              <boxGeometry args={[8.5, 3.05, 0.08]} />
-              <meshPhysicalMaterial
-                ref={fx < 0 ? frontLeftMatRef : frontRightMatRef}
-                color={hoveredFacade ? '#67E8F9' : '#7DD3FC'}
-                transparent
-                opacity={0.22}
-                roughness={0.06}
-                clearcoat={1}
-                clearcoatRoughness={0.05}
-                envMapIntensity={1.8}
-                depthWrite={false}
-              />
-            </mesh>
-          ))}
-        </group>
+        {/* 4. HỆ THỐNG KIẾN TRÚC 4 TẦNG CHUYÊN BIỆT (ANDROID · WINDOWS · WEBSITE · XUẤT BẢN) */}
+        <BuildingFloors3D
+          visibleMaxFloor={resolvedMaxFloor}
+          activeFloorHighlight={activeFloorHighlight}
+          show3DLabels={show3DLabels}
+          colorMode={colorMode}
+          texPack={texPack}
+          onSelectFloor={onSelectFloor}
+          onClickRoof={onClickFacade}
+        />
       </group>
     );
   },

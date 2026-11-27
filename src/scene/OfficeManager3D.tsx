@@ -3,6 +3,7 @@ import { Html } from '@react-three/drei';
 import { ThreeEvent, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { AGENTS_BY_ID } from '../agents/departmentConfig';
+import { ATRIUM_RING_STOPS } from './officeLayout';
 import {
   AGENT_PIPELINE_ORDER,
   AgentId,
@@ -23,65 +24,6 @@ interface OfficeManager3DProps {
   onStatusChange?: (status: ManagerRuntimeStatus) => void;
 }
 
-interface RingStop {
-  agentId: AgentId;
-  pos: [number, number];
-  lookAt: [number, number];
-  label: string;
-}
-
-// 8 điểm hành lang xoay thuận chiều kim đồng hồ quanh Trung Tâm Điều Phối (1→2→3→4→5→6→7→8)
-const ATRIUM_RING_STOPS: RingStop[] = [
-  {
-    agentId: 'IdeaAgent',
-    pos: [-4.35, 2.52],
-    lookAt: [-7.5, 3.5],
-    label: 'Phòng 01 · Ý Tưởng',
-  },
-  {
-    agentId: 'EditorAgent',
-    pos: [-4.35, -2.52],
-    lookAt: [-7.5, -3.5],
-    label: 'Phòng 02 · Biên Tập',
-  },
-  {
-    agentId: 'CoderAgent',
-    pos: [-2.2, -3.95],
-    lookAt: [-3.2, -7.2],
-    label: 'Phòng 03 · Kiến Trúc Lõi',
-  },
-  {
-    agentId: 'UiAgent',
-    pos: [2.2, -3.95],
-    lookAt: [3.2, -7.2],
-    label: 'Phòng 04 · Giao Diện',
-  },
-  {
-    agentId: 'IntegratorAgent',
-    pos: [4.35, -2.52],
-    lookAt: [7.5, -3.5],
-    label: 'Phòng 05 · Hợp Nhất',
-  },
-  {
-    agentId: 'AntigravityAgent',
-    pos: [4.35, 2.52],
-    lookAt: [7.5, 3.5],
-    label: 'Phòng 06 · Antigravity',
-  },
-  {
-    agentId: 'QaAgent',
-    pos: [2.2, 3.95],
-    lookAt: [2.8, 7.2],
-    label: 'Phòng 07 · Kiểm Thử QA',
-  },
-  {
-    agentId: 'GitHubAgent',
-    pos: [-2.2, 3.95],
-    lookAt: [-2.8, 7.2],
-    label: 'Phòng 08 · GitHub',
-  },
-];
-
 const RING_INDEX_BY_AGENT: Record<AgentId, number> = ATRIUM_RING_STOPS.reduce(
   (acc, item, idx) => {
     acc[item.agentId] = idx;
@@ -92,7 +34,7 @@ const RING_INDEX_BY_AGENT: Record<AgentId, number> = ATRIUM_RING_STOPS.reduce(
 
 const SPUR_STOPS = {
   west: {
-    mouth: [-4.35, 0] as [number, number],
+    mouth: [-5.0, 0] as [number, number],
     entryRingIdx: 0,
     stop: [-8.8, 0] as [number, number],
     lookAt: [-10.8, 0] as [number, number],
@@ -100,7 +42,7 @@ const SPUR_STOPS = {
     status: 'Nghỉ giải lao · Quầy Cà Phê',
   },
   east: {
-    mouth: [4.35, 0] as [number, number],
+    mouth: [5.0, 0] as [number, number],
     entryRingIdx: 4,
     stop: [8.8, 0] as [number, number],
     lookAt: [10.8, 0] as [number, number],
@@ -247,9 +189,10 @@ export const OfficeManager3D: React.FC<OfficeManager3DProps> = React.memo(
       waypoints: Array<{ x: number; z: number; ringIdx?: number; spur?: 'west' | 'east' | null }>,
     ) => {
       const total = ATRIUM_RING_STOPS.length;
+      const half = Math.floor(total / 2);
       const cwDist = (toIdx - fromIdx + total) % total;
-      const step = cwDist <= 4 ? 1 : -1;
-      const count = cwDist <= 4 ? cwDist : total - cwDist;
+      const step = cwDist <= half ? 1 : -1;
+      const count = cwDist <= half ? cwDist : total - cwDist;
       for (let i = 1; i <= count; i += 1) {
         const idx = (fromIdx + i * step + total) % total;
         const stop = ATRIUM_RING_STOPS[idx];
@@ -279,7 +222,7 @@ export const OfficeManager3D: React.FC<OfficeManager3DProps> = React.memo(
           const targetIdx = RING_INDEX_BY_AGENT[busyAgentId] ?? 0;
           const targetStop = ATRIUM_RING_STOPS[targetIdx];
           const corridorSide =
-            nav.inSpur ?? (nav.x < -4.6 ? 'west' : nav.x > 4.6 ? 'east' : null);
+            nav.inSpur ?? (nav.x < -5.2 ? 'west' : nav.x > 5.2 ? 'east' : null);
           nav.waypoints = [];
           if (corridorSide) {
             const spurInfo = SPUR_STOPS[corridorSide];

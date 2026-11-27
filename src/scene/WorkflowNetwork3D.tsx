@@ -366,7 +366,7 @@ export const WorkflowNetwork3D: React.FC<WorkflowNetwork3DProps> = ({
       });
     };
 
-    // Chuỗi liên kết chính thuận chiều kim đồng hồ: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8
+    // Chuỗi liên kết chính thuận chiều kim đồng hồ: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9
     for (let i = 0; i < AGENT_PIPELINE_ORDER.length - 1; i += 1) {
       const fromId = AGENT_PIPELINE_ORDER[i];
       const toId = AGENT_PIPELINE_ORDER[i + 1];
@@ -404,6 +404,17 @@ export const WorkflowNetwork3D: React.FC<WorkflowNetwork3DProps> = ({
       0.95,
     );
 
+    // Liên kết yêu cầu chỉnh sửa theo Prompt từ Hội Đồng Tổng Duyệt (8) về Antigravity (6)
+    addCurveLink(
+      'ReviewAgent->AntigravityAgent',
+      6,
+      'ReviewAgent',
+      'AntigravityAgent',
+      '8→6 · Sửa theo Prompt',
+      false,
+      1.25,
+    );
+
     return specs;
   }, []);
 
@@ -435,19 +446,22 @@ export const WorkflowNetwork3D: React.FC<WorkflowNetwork3DProps> = ({
 
   return (
     <group>
-      {/* Mạng lưới liên kết 3D thường trực giữa 8 AI Agents */}
+      {/* Mạng lưới liên kết 3D thường trực giữa 9 AI Agents */}
       {linkSpecs.map((link) => {
         const isActiveHandoff = handoffPackets.some(
           (p) => p.fromAgent === link.from && p.toAgent === link.to,
         );
         const isQaLoopLink = link.id === 'QaAgent->AntigravityAgent';
+        const isReviewLoopLink = link.id === 'ReviewAgent->AntigravityAgent';
         const isCompleted = isQaLoopLink
           ? Boolean(
               (selectedTask?.qaFixAttempts ?? 0) > 0 &&
                 selectedTask?.steps.QaAgent?.status === 'completed',
             )
-          : Boolean(selectedTask?.steps[link.from]?.status === 'completed') &&
-            Boolean(selectedTask?.steps[link.to]?.status === 'completed');
+          : isReviewLoopLink
+            ? Boolean((selectedTask?.revisionCount ?? 0) > 0)
+            : Boolean(selectedTask?.steps[link.from]?.status === 'completed') &&
+              Boolean(selectedTask?.steps[link.to]?.status === 'completed');
 
         return (
           <PipelineLink3D

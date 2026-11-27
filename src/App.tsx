@@ -35,7 +35,7 @@ class SceneErrorBoundary extends Component<
               Không gian WebGL 3D tạm thời không khả dụng
             </h2>
             <p className="text-xs text-slate-400">
-              Hệ thống điều phối 7 AI Agents, giọng nói CIT Voice và xuất báo cáo vẫn hoạt động bình thường trên HUD.
+              Hệ thống điều phối 9 AI Agents, giọng nói CIT Voice và xuất báo cáo vẫn hoạt động bình thường trên HUD.
             </p>
             <p className="text-[11px] font-mono text-rose-300">
               {this.state.errorMessage}
@@ -80,9 +80,23 @@ export function App() {
   useEffect(() => {
     departmentStore.mount();
     void departmentStore.refreshBridgeHealth();
+    void departmentStore.refreshAgyQuota(false);
+    void departmentStore.refreshTestEnvironment();
+    void departmentStore.refreshCompanySkills();
     return () => {
       departmentStore.dispose();
     };
+  }, []);
+
+  useEffect(() => {
+    const onResize = () => {
+      departmentStore.clampHudWindowsToViewport(
+        window.innerWidth,
+        window.innerHeight,
+      );
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   }, []);
 
   useEffect(() => {
@@ -102,6 +116,8 @@ export function App() {
     rootStyle.setProperty('--hud-blur', `${Math.min(24, Math.max(0, ui.glassBlur))}px`);
     rootStyle.setProperty('--hud-border-rgb', isLight ? theme.lightBorderRgb : theme.borderRgb);
     rootStyle.setProperty('--hud-tint-rgb', isLight ? theme.lightTintRgb : theme.tintRgb);
+    rootStyle.setProperty('--hud-accent-hex', theme.swatch);
+    rootStyle.setProperty('--ux-accent', theme.swatch);
   }, [state.config.ui]);
 
   useEffect(() => {
@@ -131,11 +147,15 @@ export function App() {
         departmentStore.triggerSatelliteZoomDive();
       } else if (e.key === 'b' || e.key === 'B') {
         departmentStore.toggleBuildingViewMode();
+      } else if (e.key === 'f' || e.key === 'F') {
+        departmentStore.toggleAllFloatingWindows();
+      } else if (e.key === 'i' || e.key === 'I') {
+        departmentStore.resetCameraToIsometric();
       } else if (e.key === 'h' || e.key === 'H') {
         departmentStore.setCameraPreset('hub');
       } else if (e.key === 'm' || e.key === 'M') {
         departmentStore.setCameraPreset('manager');
-      } else if (e.key >= '1' && e.key <= '8') {
+      } else if (e.key >= '1' && e.key <= '9') {
         const idx = Number.parseInt(e.key, 10) - 1;
         const agentId = AGENT_PIPELINE_ORDER[idx];
         if (agentId) {
@@ -147,6 +167,14 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [settingsOpen, historyOpen]);
+
+  const activeTheme =
+    UI_ACCENT_THEMES[state.config.ui.accentTheme] || UI_ACCENT_THEMES.cyan;
+  const activeSkillCount = state.config.skills.enabled
+    ? state.companySkills.filter(
+        (s) => !state.config.skills.disabledSkillIds.includes(s.id),
+      ).length
+    : 0;
 
   return (
     <main
@@ -165,7 +193,10 @@ export function App() {
           cameraTriggerNonce={state.cameraTriggerNonce}
           activeTaskCount={activeTaskCount}
           queuedTaskCount={queuedTaskCount}
+          activeSkillCount={activeSkillCount}
+          accentColor={activeTheme.swatch}
           show3DLabels={state.config.ui.show3DLabels}
+          show3DWorkflowNetwork={state.config.ui.show3DWorkflowNetwork}
           colorMode={state.config.ui.colorMode}
           buildingViewMode={state.config.ui.buildingViewMode}
           roomLights={state.roomLights}
@@ -175,6 +206,7 @@ export function App() {
           onSelectAgent={(id) => departmentStore.selectAgent(id)}
           onClickRoom={(id) => departmentStore.openDepartmentRoom(id)}
           onFocusAgent={(id) => departmentStore.setCameraPreset(id)}
+          onSelectCameraPreset={(preset) => departmentStore.setCameraPreset(preset)}
           onFocusHub={() => departmentStore.setCameraPreset('hub')}
           onFocusManager={() => departmentStore.setCameraPreset('manager')}
           onToggleBuildingView={() => departmentStore.toggleBuildingViewMode()}
@@ -192,6 +224,11 @@ export function App() {
         managerStatus={managerStatus}
         handoffPackets={state.handoffPackets}
         visualSim={state.visualSim}
+        hudWindows={state.hudWindows}
+        reviewCouncils={state.reviewCouncils}
+        afterSales={state.afterSales}
+        consultations={state.consultations}
+        liveSession={state.liveSession}
         selectedAgentId={state.selectedAgentId}
         activeRoomCardAgentId={state.activeRoomCardAgentId}
         roomLights={state.roomLights}
@@ -200,6 +237,9 @@ export function App() {
         cameraPreset={state.cameraPreset}
         nowSpeaking={state.nowSpeaking}
         bridgeHealth={state.bridgeHealth}
+        agyQuota={state.agyQuota}
+        testEnv={state.testEnv}
+        companySkills={state.companySkills}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenHistory={() => setHistoryOpen(true)}
       />
@@ -208,7 +248,10 @@ export function App() {
         open={settingsOpen}
         config={state.config}
         bridgeHealth={state.bridgeHealth}
+        agyQuota={state.agyQuota}
+        testEnv={state.testEnv}
         availableVoices={state.availableVoices}
+        companySkills={state.companySkills}
         onClose={() => setSettingsOpen(false)}
       />
 
