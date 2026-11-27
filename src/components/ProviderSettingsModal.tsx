@@ -37,6 +37,7 @@ import {
 } from '../services/llmProvider';
 import { startCitVoiceBackend } from '../services/ttsProvider';
 import { departmentStore } from '../store/departmentStore';
+import { ensureCloudBuildWorkflowOnRepo } from '../services/githubCloudBuild';
 import { testAgyCliConnection, manageApkStartViaBridge } from '../utils/antigravityExporter';
 import {
   AgentApiTestResult,
@@ -271,6 +272,20 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [installingWorkflow, setInstallingWorkflow] = useState(false);
+  const [workflowInstallFeedback, setWorkflowInstallFeedback] = useState<{
+    ok: boolean;
+    message: string;
+    url?: string;
+  } | null>(null);
+
+  const handleInstallCloudWorkflow = async () => {
+    setInstallingWorkflow(true);
+    setWorkflowInstallFeedback(null);
+    const res = await ensureCloudBuildWorkflowOnRepo(draft.github);
+    setInstallingWorkflow(false);
+    setWorkflowInstallFeedback(res);
+  };
 
   const handleApkStartAction = async (action: 'status' | 'start' | 'connect') => {
     setApkStartBusy(true);
@@ -2183,7 +2198,7 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
                           github: { ...prev.github, owner: e.target.value },
                         }))
                       }
-                      placeholder="vd: my-org"
+                      placeholder="vd: nguyenthanhmrt"
                       className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-slate-100 font-mono"
                     />
                   </div>
@@ -2198,7 +2213,7 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
                           github: { ...prev.github, repo: e.target.value },
                         }))
                       }
-                      placeholder="vd: pb3d-reports"
+                      placeholder="vd: PB3DAUTO"
                       className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-slate-100 font-mono"
                     />
                   </div>
@@ -2218,7 +2233,7 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-slate-400 mb-1">Thư mục lưu</label>
+                      <label className="block text-slate-400 mb-1">Thư mục lưu báo cáo</label>
                       <input
                         type="text"
                         value={draft.github.targetPath}
@@ -2232,6 +2247,112 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
                       />
                     </div>
                   </div>
+                </div>
+
+                {/* CẤU HÌNH BUILD APP ONLINE (GITHUB ACTIONS + GITHUB RELEASES) */}
+                <div className="p-3 rounded-xl bg-slate-950/70 border border-cyan-500/30 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-cyan-200 flex items-center gap-1.5">
+                        <Rocket className="w-3.5 h-3.5 text-cyan-300" />
+                        <span>Build App Online (GitHub Actions) &amp; Lưu GitHub Releases</span>
+                      </div>
+                      <p className="text-[10.5px] text-slate-400 mt-0.5">
+                        Khi chạy Bước 9 (hoặc bấm Build Online), hệ thống đẩy mã nguồn lên repo và chạy GitHub Actions build .apk / .exe / Web rồi lưu file tải trực tiếp tại GitHub Releases.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={installingWorkflow}
+                      onClick={() => void handleInstallCloudWorkflow()}
+                      className="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-100 text-[11px] font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <GitBranch className="w-3.5 h-3.5" />
+                      <span>
+                        {installingWorkflow
+                          ? 'Đang cài Workflow...'
+                          : 'Cài Workflow Build Online lên Repo'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={draft.github.enableCloudBuild}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            github: { ...prev.github, enableCloudBuild: e.target.checked },
+                          }))
+                        }
+                      />
+                      <span>Tự động Build Online (GitHub Actions) ở Bước 9</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={draft.github.autoInstallWorkflow}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            github: { ...prev.github, autoInstallWorkflow: e.target.checked },
+                          }))
+                        }
+                      />
+                      <span>Tự cài file workflow nếu repo chưa có</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={draft.github.autoCreateRelease}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            github: { ...prev.github, autoCreateRelease: e.target.checked },
+                          }))
+                        }
+                      />
+                      <span>Tự tạo GitHub Release &amp; đính kèm .apk/.exe/.zip</span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <span className="text-slate-400 shrink-0">Workflow YAML:</span>
+                      <input
+                        type="text"
+                        value={draft.github.workflowFile}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            github: { ...prev.github, workflowFile: e.target.value },
+                          }))
+                        }
+                        className="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 text-slate-100 font-mono text-[11px]"
+                      />
+                    </div>
+                  </div>
+
+                  {workflowInstallFeedback && (
+                    <div
+                      className={`p-2 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                        workflowInstallFeedback.ok
+                          ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                          : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                      }`}
+                    >
+                      <span>{workflowInstallFeedback.message}</span>
+                      {workflowInstallFeedback.url && (
+                        <a
+                          href={workflowInstallFeedback.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-cyan-300 underline font-mono"
+                        >
+                          Xem file trên GitHub
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

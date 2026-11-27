@@ -456,7 +456,35 @@ export interface PipelineTask {
   releaseOutputDir?: string;
   releasePackageInfo?: ReleasePackageResult;
   runtimeTestReport?: RuntimeTestReport;
+  cloudBuildInfo?: CloudBuildRunInfo;
   errorMessage?: string;
+}
+
+export interface CloudBuildAssetItem {
+  name: string;
+  size: number;
+  downloadUrl: string;
+  contentType?: string;
+}
+
+export interface CloudBuildRunInfo {
+  status: 'idle' | 'dispatching' | 'queued' | 'in_progress' | 'completed' | 'failed';
+  conclusion?: 'success' | 'failure' | 'cancelled' | null;
+  provider: 'github-actions';
+  owner: string;
+  repo: string;
+  branch: string;
+  workflowFile: string;
+  platform: TargetPlatform;
+  projectSlug: string;
+  releaseTag: string;
+  runId?: number;
+  runUrl?: string;
+  releaseUrl?: string;
+  assets: CloudBuildAssetItem[];
+  message: string;
+  triggeredAt: number;
+  updatedAt: number;
 }
 
 export interface DepartmentLogEntry {
@@ -511,6 +539,10 @@ export interface GitHubReleaseConfig {
   repo: string;
   branch: string;
   targetPath: string;
+  enableCloudBuild: boolean;
+  workflowFile: string;
+  autoInstallWorkflow: boolean;
+  autoCreateRelease: boolean;
 }
 
 export interface VoiceProviderConfig {

@@ -2341,6 +2341,141 @@ export const DepartmentHUD: React.FC<DepartmentHUDProps> = ({
                         )}
                       </div>
 
+                      {/* Build App Online (GitHub Actions) & Lưu Bản Cài Đặt Trên GitHub Releases */}
+                      <div className="p-2 rounded-lg glass-subcard border border-cyan-400/35 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                          <span className="font-bold text-cyan-200 flex items-center gap-1">
+                            <Rocket className="w-3.5 h-3.5 text-cyan-300" />
+                            <span>Build App Online (GitHub Actions) &amp; Releases</span>
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {selectedTask.cloudBuildInfo && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void departmentStore.refreshCloudBuildStatusForTask(
+                                    selectedTask.id,
+                                  )
+                                }
+                                className="px-2 py-0.5 rounded glass-subcard hover:border-cyan-400/50 text-[10px] text-cyan-200 flex items-center gap-1"
+                                title="Kiểm tra trạng thái GitHub Actions & link tải .apk/.exe/.zip"
+                              >
+                                <RefreshCw className="w-3 h-3" />
+                                <span>Cập nhật</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={
+                                selectedTask.cloudBuildInfo?.status === 'dispatching'
+                              }
+                              onClick={() =>
+                                void departmentStore.triggerCloudBuildForTask(
+                                  selectedTask.id,
+                                )
+                              }
+                              className="px-2 py-1 rounded bg-gradient-to-r from-cyan-500 to-sky-500 hover:from-cyan-400 hover:to-sky-400 text-slate-950 font-bold text-[10px] flex items-center gap-1 disabled:opacity-50"
+                            >
+                              <Rocket className="w-3 h-3" />
+                              <span>
+                                {selectedTask.cloudBuildInfo?.status === 'dispatching'
+                                  ? 'Đang kích hoạt...'
+                                  : 'Build Online GitHub'}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {!config.github.token.trim() ||
+                        !config.github.owner.trim() ||
+                        !config.github.repo.trim() ? (
+                          <div className="text-[10px] text-slate-300/85 flex items-center justify-between gap-2">
+                            <span>
+                              Cấu hình GitHub Token + Owner/Repo trong Cài đặt → GitHub để build .apk/.exe/.zip trên cloud và lưu lên GitHub Releases.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={onOpenSettings}
+                              className="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/45 text-cyan-200 font-semibold shrink-0"
+                            >
+                              Mở Cài đặt
+                            </button>
+                          </div>
+                        ) : selectedTask.cloudBuildInfo ? (
+                          <div
+                            className={`p-1.5 rounded border text-[10px] space-y-1 ${
+                              selectedTask.cloudBuildInfo.status === 'completed'
+                                ? 'bg-emerald-950/35 border-emerald-400/45 text-emerald-100'
+                                : selectedTask.cloudBuildInfo.status === 'failed'
+                                  ? 'bg-rose-950/35 border-rose-400/45 text-rose-100'
+                                  : 'bg-sky-950/35 border-sky-400/45 text-sky-100'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="font-semibold">
+                                {selectedTask.cloudBuildInfo.message}
+                              </span>
+                              {selectedTask.cloudBuildInfo.releaseTag && (
+                                <span className="px-1.5 py-0.5 rounded bg-black/30 font-mono text-[9.5px] text-cyan-200">
+                                  {selectedTask.cloudBuildInfo.releaseTag}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                              {selectedTask.cloudBuildInfo.runUrl && (
+                                <a
+                                  href={selectedTask.cloudBuildInfo.runUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-cyan-200 font-semibold inline-flex items-center gap-1"
+                                >
+                                  <ExternalLink className="w-2.5 h-2.5" />
+                                  <span>Xem GitHub Actions</span>
+                                </a>
+                              )}
+                              {selectedTask.cloudBuildInfo.releaseUrl && (
+                                <a
+                                  href={selectedTask.cloudBuildInfo.releaseUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-100 font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Package className="w-2.5 h-2.5" />
+                                  <span>Mở GitHub Release</span>
+                                </a>
+                              )}
+                            </div>
+
+                            {selectedTask.cloudBuildInfo.assets.length > 0 && (
+                              <div className="space-y-0.5 pt-1">
+                                {selectedTask.cloudBuildInfo.assets.map((asset) => (
+                                  <a
+                                    key={asset.downloadUrl}
+                                    href={asset.downloadUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="flex items-center justify-between gap-2 text-[9.5px] font-mono bg-black/30 hover:bg-black/50 px-2 py-1 rounded text-cyan-200 transition"
+                                  >
+                                    <span className="flex items-center gap-1 truncate">
+                                      <Download className="w-3 h-3 shrink-0" />
+                                      <span className="truncate">{asset.name}</span>
+                                    </span>
+                                    <span className="text-slate-300 shrink-0">
+                                      {Math.max(1, Math.round(asset.size / 1024))} KB
+                                    </span>
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-slate-300/85">
+                            Sẵn sàng đẩy sang <strong>{config.github.owner}/{config.github.repo}</strong> và build online tạo file tải tại GitHub Releases.
+                          </div>
+                        )}
+                      </div>
+
                       {/* Phòng Lab Kiểm Thử 3 Môi Trường: Trên Máy · APK · Ảo Hóa AVD */}
                       <div className="p-2 rounded-lg glass-subcard border border-sky-400/35 space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-[10.5px]">

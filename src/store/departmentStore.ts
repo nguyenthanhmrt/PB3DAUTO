@@ -21,6 +21,12 @@ import {
   VoicePlaybackQueue,
 } from '../services/ttsProvider';
 import {
+  ensureCloudBuildWorkflowOnRepo,
+  fetchGitHubCloudBuildStatus,
+  triggerGitHubCloudBuild,
+} from '../services/githubCloudBuild';
+import { buildTaskMarkdown } from '../utils/reportExporter';
+import {
   AGENT_PIPELINE_ORDER,
   AfterSalesState,
   AgentId,
@@ -32,6 +38,7 @@ import {
   BridgeHealthInfo,
   BuildingViewMode,
   CameraPresetId,
+  CloudBuildRunInfo,
   CompanySkillItem,
   CompanySkillsConfig,
   ConsultationBudgetTier,
@@ -235,6 +242,14 @@ function safeLoadConfig(): DepartmentProviderConfig {
       github: {
         ...defaults.github,
         ...(parsed.github || {}),
+        enableCloudBuild:
+          parsed.github?.enableCloudBuild ?? defaults.github.enableCloudBuild,
+        workflowFile:
+          parsed.github?.workflowFile?.trim() || defaults.github.workflowFile,
+        autoInstallWorkflow:
+          parsed.github?.autoInstallWorkflow ?? defaults.github.autoInstallWorkflow,
+        autoCreateRelease:
+          parsed.github?.autoCreateRelease ?? defaults.github.autoCreateRelease,
       },
       antigravity: {
         ...defaults.antigravity,
@@ -3149,6 +3164,106 @@ class DepartmentStore {
       subtitle: `${rec.projectTitle} · Gói ${ensuredProposal.suggestedWarrantyTier.toUpperCase()}`,
     });
     return warranty.id;
+  }
+
+  // ---------------------------------------------------------------------------
+  // BUILD APP ONLINE (GITHUB ACTIONS) & GITHUB RELEASES
+  // ---------------------------------------------------------------------------
+
+  public async installCloudBuildWorkflowToRepo(): Promise<{
+    ok: boolean;
+    message: string;
+    url?: string;
+  }> {
+    const res = await ensureCloudBuildWorkflowOnRepo(this.state.config.github);
+    this.appendLog(
+      res.ok ? 'success' : 'warning',
+      res.message,
+      'GitHubAgent',
+    );
+    emitOfficeToast({
+      kind: res.ok ? 'ok' : 'err',
+      title: res.ok
+        ? 'Đã cài Workflow Build Online lên GitHub'
+        : 'Chưa cài được Workflow GitHub Actions',
+      subtitle: res.message,
+    });
+    return res;
+  }
+
+  public async triggerCloudBuildForTask(
+    taskId: string,
+    platformOverride?: TargetPlatform,
+  ): Promise<CloudBuildRunInfo | null> {
+    const task = this.findTaskAcrossSessions(taskId);
+    if (!task) return null;
+
+    const md = buildTaskMarkdown(task, this.getActiveSession().name);
+    const dispatchingInfo: CloudBuildRunInfo = {
+      status: 'dispatching',
+      provider: 'github-actions',
+      owner: this.state.config.github.owner.trim(),
+      repo: this.state.config.github.repo.trim(),
+      branch: this.state.config.github.branch.trim() || 'main',
+      workflowFile:
+        this.state.config.github.workflowFile.trim() || 'pb3d-cloud-build.yml',
+      platform: platformOverride || task.targetPlatform,
+      projectSlug: task.id,
+      releaseTag: '',
+      assets: [],
+      message: 'Đang đẩy mã nguồn & kích hoạt GitHub Actions...',
+      triggeredAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    this.upsertTaskInSessions({
+      ...task,
+      cloudBuildInfo: dispatchingInfo,
+    });
+
+    const result = await triggerGitHubCloudBuild({
+      task,
+      markdownReport: md,
+      github: this.state.config.github,
+      platformOverride,
+    });
+
+    const latest = this.findTaskAcrossSessions(taskId) || task;
+    this.upsertTaskInSessions({
+      ...latest,
+      cloudBuildInfo: result,
+    });
+    this.appendLog(
+      result.status === 'failed' ? 'warning' : 'success',
+      result.message,
+      'GitHubAgent',
+      taskId,
+    );
+    emitOfficeToast({
+      kind: result.status === 'failed' ? 'err' : 'ok',
+      title:
+        result.status === 'failed'
+          ? 'Build Online GitHub Actions gặp lỗi'
+          : `Đã kích hoạt Build Online (${result.releaseTag})`,
+      subtitle: result.message,
+    });
+    return result;
+  }
+
+  public async refreshCloudBuildStatusForTask(
+    taskId: string,
+  ): Promise<CloudBuildRunInfo | null> {
+    const task = this.findTaskAcrossSessions(taskId);
+    if (!task || !task.cloudBuildInfo) return null;
+
+    const updated = await fetchGitHubCloudBuildStatus({
+      github: this.state.config.github,
+      currentInfo: task.cloudBuildInfo,
+    });
+    this.upsertTaskInSessions({
+      ...task,
+      cloudBuildInfo: updated,
+    });
+    return updated;
   }
 
   public getAgentConfig(agentId: AgentId) {

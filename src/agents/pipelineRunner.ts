@@ -4,6 +4,7 @@ import {
   executeAgentStep,
   pushReportToGitHub,
 } from '../services/llmProvider';
+import { triggerGitHubCloudBuild } from '../services/githubCloudBuild';
 import {
   AGENT_PIPELINE_ORDER,
   AgentId,
@@ -1402,12 +1403,39 @@ export class PipelineRunner {
             controller.signal,
           );
 
-          const combinedMessage = [localGitMessage, ghResult.message]
+          let cloudBuildInfo = updatedTask.cloudBuildInfo;
+          if (
+            this.config.github.enabled &&
+            this.config.github.enableCloudBuild &&
+            this.config.github.token.trim()
+          ) {
+            cloudBuildInfo = await triggerGitHubCloudBuild({
+              task: updatedTask,
+              markdownReport: md,
+              github: this.config.github,
+              signal: controller.signal,
+            });
+            this.callbacks.onLog(
+              cloudBuildInfo.status === 'failed' ? 'warning' : 'success',
+              cloudBuildInfo.message,
+              'GitHubAgent',
+              task.id,
+            );
+          }
+
+          const combinedMessage = [
+            localGitMessage,
+            ghResult.message,
+            cloudBuildInfo?.message,
+          ]
             .filter(Boolean)
             .join(' · ');
 
           if (localGitMessage) {
             stepResult.content = `${stepResult.content}\n\n### Kết Quả Git Sau Khi Antigravity Code\n- ${localGitMessage}`;
+          }
+          if (cloudBuildInfo) {
+            stepResult.content = `${stepResult.content}\n\n### Build App Online (GitHub Actions & Releases)\n- ${cloudBuildInfo.message}\n- Actions: ${cloudBuildInfo.runUrl || '--'}\n- Release Tag: ${cloudBuildInfo.releaseTag}`;
           }
 
           updatedTask = {
@@ -1416,6 +1444,7 @@ export class PipelineRunner {
               ...updatedTask.steps,
               [agentId]: stepResult,
             },
+            cloudBuildInfo,
             githubPushInfo: {
               ...ghResult,
               message: combinedMessage || ghResult.message,

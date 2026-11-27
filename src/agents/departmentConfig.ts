@@ -794,6 +794,10 @@ export function createDefaultProviderConfig(): DepartmentProviderConfig {
       repo: '',
       branch: 'main',
       targetPath: 'reports',
+      enableCloudBuild: true,
+      workflowFile: 'pb3d-cloud-build.yml',
+      autoInstallWorkflow: true,
+      autoCreateRelease: true,
     },
     antigravity: {
       autoExportOnComplete: true,
